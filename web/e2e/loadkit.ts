@@ -73,35 +73,16 @@ export function serverP95(first: Record<string, number>, last: Record<string, nu
   return out
 }
 
-// The API's request-duration histogram summed over every API Pod, each
-// scraped on its own (through the Service, a scrape lands on one replica
-// at random). Keyed by Pod too, so a restart between two scrapes shows.
-export function scrapeApiPods() {
-  const pods = kubectl('-n', 'tenantry-system', 'get', 'pod', '-l', 'app.kubernetes.io/component=api', '-o', 'name')
-    .trim()
-    .split('\n')
-    .filter(Boolean)
-    .map((p) => p.replace('pod/', ''))
-  const sum: Record<string, number> = {}
-  for (const pod of pods) {
-    const text = kubectl('get', '--raw', `/api/v1/namespaces/tenantry-system/pods/${pod}:9090/proxy/metrics`)
-    for (const line of text.split('\n')) {
-      if (!line.startsWith(`${DURATION}_bucket{`)) continue
-      const i = line.lastIndexOf(' ')
-      sum[line.slice(0, i)] = (sum[line.slice(0, i)] ?? 0) + Number(line.slice(i + 1))
-    }
-  }
-  return { pods, buckets: sum }
-}
-
 // Quantiles (0..1) of the API's request durations between two scrapes of
-// its buckets, all routes together, in ms, interpolated in the buckets as
+// its buckets, all /api/v1 routes together (not the kubelet's /readyz and
+// /healthz probes), in ms, interpolated in the buckets as
 // Prometheus' histogram_quantile does; past the last bucket, ">last".
 export function serverQuantiles(first: Record<string, number>, last: Record<string, number>, qs: number[]) {
   const byLe = new Map<number, number>()
   for (const [key, v] of Object.entries(last)) {
     const m = new RegExp(`^${DURATION}_bucket\\{.*le="([^"]+)"\\}$`).exec(key)
     if (!m) continue
+    if (!key.includes('route="/api/')) continue
     const le = m[1] === '+Inf' ? Infinity : Number(m[1])
     byLe.set(le, (byLe.get(le) ?? 0) + v - (first[key] ?? 0))
   }
@@ -194,9 +175,14 @@ export async function loadOrganization(
     users.push({ cookie: cookies.map((c) => `${c.name}=${c.value}`).join('; '), csrf: decodeURIComponent(csrf!) })
   }
   // Open portal pages poll the API (every 15 s): close them, so the API
-  // serves k6 alone. The owner's page stays on the portal's origin, idle,
-  // for the cleanup's calls; the sessions live on in the API.
+  // serves k6 alone. The owner's page stays on the portal's origin for the
+  // cleanup's calls, on an empty page served here (the app would poll; an
+  // API answer's CSP, default-src 'none', refuses fetch). The sessions live on.
   for (const m of members) await m.page.close()
-  await owner.page.goto(`${portal.replace(/\/$/, '')}/api/v1/me`)
+  const idle = `${portal.replace(/\/$/, '')}/__load-idle`
+  await owner.page.route(idle, (r) =>
+    r.fulfill({ contentType: 'text/html', body: '<!doctype html><title>idle</title>' }),
+  )
+  await owner.page.goto(idle)
   return { portal: portal.replace(/\/$/, ''), org: slug, toggleGroupId, users, workspaces: made }
 }

@@ -1,0 +1,54 @@
+# What test/load/sampler.py may do on the cluster during an F1/F2 run, and
+# nothing else: read the platform's Pods and their metrics (top, the API's
+# /metrics through the Pod proxy, the provisioning worker's through its
+# Service), and run psql in postgres-0 to count its connections.
+# web/e2e/bench.spec.ts applies it, hands a short-lived token to the runner,
+# and deletes it all at the end.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: bench-f
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sampler
+  namespace: bench-f
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: bench-f-sampler
+  namespace: tenantry-system
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list]
+  - apiGroups: [""]
+    resources: [pods/proxy]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [services/proxy]
+    resourceNames: [tenantry-worker-provisioning-metrics, "tenantry-worker-provisioning-metrics:metrics"]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [pods/exec]
+    resourceNames: [postgres-0]
+    verbs: [create, get]
+  - apiGroups: [metrics.k8s.io]
+    resources: [pods]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: bench-f-sampler
+  namespace: tenantry-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: bench-f-sampler
+subjects:
+  - kind: ServiceAccount
+    name: sampler
+    namespace: bench-f

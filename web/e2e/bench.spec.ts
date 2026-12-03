@@ -20,10 +20,10 @@
 // The runner must resolve the portal's name to the cluster's LAN address
 // itself (/etc/hosts), or the requests go out to the public address and back.
 import { execFileSync } from 'node:child_process'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { expect, test } from '@playwright/test'
-import { loadOrganization, postgres, scrape, scrapeApiPods, serverQuantiles } from './loadkit'
+import { loadOrganization, postgres, serverQuantiles } from './loadkit'
 import { cleanupAfterAll, kubectl, kubectlIn, onCleanup, workspaceOrganization } from './support'
 
 const repo = path.resolve(process.cwd(), '..') // e2e.sh runs Playwright in web/
@@ -156,22 +156,26 @@ test('A1: Shared Workspaces one at a time, timed on the runner', async ({ browse
 // set beforehand with helm, this checks them and changes nothing.
 //
 //   BENCH_RUNNER, BENCH_OUT   as for A1; results in <BENCH_OUT>/<rep>/
+//   BENCH_APISERVER           the API server as the runner reaches it
 //   BENCH_REPS                repetitions (default 3 for f1, 2 for f2)
 //   BENCH_LEVELS              VUs (default 10,25,50,100,150,200,300)
 //   BENCH_RAMP_S, BENCH_HOLD_S  per level (default 60, 180)
 //
-// Here, every 15 s: Postgres connections (k6 stopped past 80 %), the
-// platform's metrics, kubectl top. At each hold's start and end: the API's
-// duration histogram, every API Pod scraped on its own. On the runner: its
-// /proc/stat every 5 s. Each rep writes levels.csv, one row per level's hold:
-// client and server percentiles, throughput, errors, 429/409, Postgres, API
-// CPU and memory, the runner's CPU and iowait; a hold with the runner over
-// 80 % CPU or 20 % iowait is marked runner_bound (not evidence about the API).
+// Everything runs on the runner, so this machine may sleep without a hole in
+// the data: k6, its /proc/stat every 5 s, and test/load/sampler.py (Postgres
+// connections, k6 stopped past 80 %; kubectl top; the API's duration buckets
+// at each hold's start and end, every API Pod on its own) with a 12 h token
+// of test/load/f-sampler.yaml. Each rep writes levels.csv, one row per
+// level's hold: client and server percentiles, throughput, errors, 429/409,
+// Postgres, API CPU and memory, the runner's CPU and iowait; a hold with the
+// runner over 80 % CPU or 20 % iowait is marked runner_bound (not evidence
+// about the API).
 test('F1/F2: the platform API at levels of VUs, k6 on the runner', async ({ browser }) => {
   const mode = process.env.BENCH
   test.skip(mode !== 'f1' && mode !== 'f2', 'set BENCH=f1 or BENCH=f2 (make bench-f1, bench-f2)')
   test.setTimeout(10 * 60 * 60_000)
   const runner = env('BENCH_RUNNER')
+  const apiserver = env('BENCH_APISERVER')
   const outRoot = env('BENCH_OUT')
   const reps = Number(process.env.BENCH_REPS ?? (mode === 'f1' ? 3 : 2))
   const levels = (process.env.BENCH_LEVELS ?? '10,25,50,100,150,200,300').split(',').map(Number)
@@ -203,23 +207,50 @@ test('F1/F2: the platform API at levels of VUs, k6 on the runner', async ({ brow
 
   const fixture = await loadOrganization(browser, portal, 'e2ebench', 4, 10)
   const base = `/root/bench/${mode}/${stamp}`
-  onCleanup('the sessions on the runner', async () => {
-    ssh(`systemctl stop 'bench-${mode}-*' 2>/dev/null; rm -f ${base}/fixture.json`)
+  onCleanup('the sessions and the token on the runner', async () => {
+    ssh(`systemctl stop 'bench-${mode}-*' 2>/dev/null; rm -f ${base}/fixture.json ${base}/kubeconfig`)
   })
   ssh(`umask 077; mkdir -p ${base} && cat > ${base}/fixture.json`, JSON.stringify(fixture))
   ssh(`cat > ${base}/api.js`, readFileSync(path.join(repo, 'test/load/api.js'), 'utf8'))
+  ssh(`cat > ${base}/sampler.py`, readFileSync(path.join(repo, 'test/load/sampler.py'), 'utf8'))
+
+  // The sampler's access: test/load/f-sampler.yaml, a 12 h token, a kubeconfig on the runner.
+  const rbac = readFileSync(path.join(repo, 'test/load/f-sampler.yaml'), 'utf8')
+  onCleanup('the sampler access', async () => {
+    kubectlIn(rbac, 'delete', '-f', '-', '--ignore-not-found', '--wait=false')
+  })
+  kubectlIn(rbac, 'apply', '-f', '-')
+  const token = kubectl('-n', 'bench-f', 'create', 'token', 'sampler', '--duration', '12h').trim()
+  const ca = kubectl(
+    'config',
+    'view',
+    '--raw',
+    '--minify',
+    '-o',
+    'jsonpath={.clusters[0].cluster.certificate-authority-data}',
+  )
+  ssh(
+    `umask 077; cat > ${base}/kubeconfig`,
+    JSON.stringify({
+      apiVersion: 'v1',
+      kind: 'Config',
+      clusters: [{ name: 'lab', cluster: { server: apiserver, 'certificate-authority-data': ca.trim() } }],
+      users: [{ name: 'sampler', user: { token } }],
+      contexts: [{ name: 'lab', context: { cluster: 'lab', user: 'sampler' } }],
+      'current-context': 'lab',
+    }),
+  )
 
   const unitName = (rep: string, name: string) => `bench-${mode}-${stamp.toLowerCase()}-${rep}-${name}`
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
   // A transient unit on the runner; resolves with its exit code, written to <dir>/<name>.exit.
-  const unitRun = async (dir: string, name: string, cmd: string, tick?: () => void) => {
-    const unit = unitName(path.basename(dir), name)
+  const unitRun = async (dir: string, name: string, cmd: string) => {
     ssh(
-      `systemd-run --unit ${unit} --collect -p WorkingDirectory=${dir} sh -c "${cmd}; echo \\$? > ${dir}/${name}.exit"`,
+      `systemd-run --unit ${unitName(path.basename(dir), name)} --collect -p WorkingDirectory=${dir} ` +
+        `sh -c "${cmd}; echo \\$? > ${dir}/${name}.exit"`,
     )
     for (;;) {
-      await sleep(5_000)
-      tick?.()
+      await sleep(10_000)
       try {
         const code = ssh(`cat ${dir}/${name}.exit 2>/dev/null || true`).trim()
         if (code) return Number(code)
@@ -243,81 +274,48 @@ test('F1/F2: the platform API at levels of VUs, k6 on the runner', async ({ brow
     const probe = await unitRun(dir, 'probe', k6(dir, 'probe', 'probe', 'probe.json'))
     if (probe !== 0) throw new Error(`${rep}: the probe failed (k6 exit ${probe}); see ${dir}/probe.log`)
 
-    // The runner's CPU every 5 s, for as long as the load runs.
+    // The runner's CPU every 5 s, and the sampler, for as long as the load runs.
     const cpuUnit = unitName(rep, 'cpu')
     ssh(
       `systemd-run --unit ${cpuUnit} --collect sh -c ` +
         `'while :; do echo "$(date +%s.%N) $(grep ^cpu /proc/stat | tr "\\n" ";")"; sleep 5; done >> ${dir}/cpu.log'`,
     )
-
-    const samples: { t: number; pg?: { used: number; max: number }; top?: string }[] = []
-    const edges: {
-      t: number
-      level: number
-      edge: 'start' | 'end'
-      pods: string[]
-      buckets: Record<string, number>
-    }[] = []
-    let started = 0 // the scenario's start on the runner's clock, unix ms
-    let lastSample = 0
-    const stopped: string[] = []
-    // The API's histogram at each hold's start and end: on a timer once the
-    // start is known (on time to a second or two), again from tick if a scrape failed.
-    const timers: ReturnType<typeof setTimeout>[] = []
-    const edgeAt = (level: number, edge: 'start' | 'end') => {
-      if (edges.some((e) => e.level === level && e.edge === edge)) return
-      const s = attempt(scrapeApiPods)
-      if (!('error' in s)) edges.push({ t: Date.now(), level, edge, ...s })
-    }
-    const due = () =>
-      levels.flatMap((level, i) => [
-        { level, edge: 'start' as const, at: started + (i * (ramp + hold) + ramp) * 1000 },
-        { level, edge: 'end' as const, at: started + (i + 1) * (ramp + hold) * 1000 },
-      ])
-    const tick = () => {
-      const now = Date.now()
-      if (!started) {
-        const m = /scenario started at (\d+)/.exec(
-          String(attempt(() => ssh(`grep -m1 'scenario started' ${dir}/k6.log 2>/dev/null || true`))),
-        )
-        if (m) {
-          started = Number(m[1])
-          for (const d of due()) timers.push(setTimeout(() => edgeAt(d.level, d.edge), Math.max(0, d.at - Date.now())))
-        }
-      }
-      if (started) for (const d of due()) if (now >= d.at + 10_000) edgeAt(d.level, d.edge)
-      if (now - lastSample < 15_000) return
-      lastSample = now
-      const pg = attempt(postgres)
-      const top = attempt(() => kubectl('-n', 'tenantry-system', 'top', 'pod', '--no-headers'))
-      const sample = { t: now, pg: 'used' in pg ? pg : undefined, top: typeof top === 'string' ? top : undefined }
-      samples.push(sample)
-      appendFileSync(
-        path.join(out, 'metrics.jsonl'),
-        JSON.stringify({
-          ...sample,
-          t: new Date(now).toISOString(),
-          provisioning: attempt(() => scrape('tenantry-worker-provisioning-metrics')),
-        }) + '\n',
-      )
-      if (sample.pg && sample.pg.used > 0.8 * sample.pg.max && !stopped.length) {
-        stopped.push(`Postgres ${sample.pg.used} of ${sample.pg.max} client connections, past 80 %`)
-        console.log(`${mode} ${rep}: STOP, ${stopped[0]}`)
-        attempt(() => ssh(`systemctl kill -s INT ${unitName(rep, 'k6')}`))
-      }
-    }
+    const samplerUnit = unitName(rep, 'sampler')
+    ssh(
+      `systemd-run --unit ${samplerUnit} --collect -E KUBECONFIG=${base}/kubeconfig -p WorkingDirectory=${dir} ` +
+        `sh -c "python3 -u ${base}/sampler.py --dir ${dir} --levels ${levels.join(',')} --ramp ${ramp} --hold ${hold} ` +
+        `--k6-unit ${unitName(rep, 'k6')} > ${dir}/sampler.log 2>&1"`,
+    )
 
     const t0 = Date.now()
     const extra = `-e LEVELS=${levels.join(',')} -e RAMP_S=${ramp} -e HOLD_S=${hold}`
-    const code = await unitRun(dir, 'k6', k6(dir, 'k6', 'levels', 'summary.json', extra), tick)
+    const code = await unitRun(dir, 'k6', k6(dir, 'k6', 'levels', 'summary.json', extra))
     const t1 = Date.now()
-    timers.forEach(clearTimeout)
     attempt(() => ssh(`systemctl stop ${cpuUnit}`))
+    // The sampler ends by itself once k6 has: it takes the edges still owed first.
+    for (let i = 0; i < 12 && ssh(`systemctl is-active ${samplerUnit} || true`).trim() === 'active'; i++)
+      await sleep(5_000)
+    attempt(() => ssh(`systemctl stop ${samplerUnit}`))
     execFileSync('sh', [
       '-c',
-      `ssh -o BatchMode=yes ${runner} 'tar -C ${dir} -cf - summary.json k6.log probe.json probe.log cpu.log' | tar -C "${out}" -xf -`,
+      `ssh -o BatchMode=yes ${runner} 'cd ${dir} && tar -cf - summary.json k6.log probe.json probe.log cpu.log ` +
+        `metrics.jsonl edges.jsonl sampler.log $(ls stopped.json 2>/dev/null)' | tar -C "${out}" -xf -`,
     ])
-    writeFileSync(path.join(out, 'edges.json'), JSON.stringify(edges) + '\n')
+    const jsonl = (file: string) =>
+      readFileSync(path.join(out, file), 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .map((l) => JSON.parse(l))
+    const samples = jsonl('metrics.jsonl').map((s: { t: number; pg: object; top: unknown }) => ({
+      t: s.t,
+      pg: 'used' in s.pg ? (s.pg as { used: number; max: number }) : undefined,
+      top: typeof s.top === 'string' ? s.top : undefined,
+    }))
+    const edges = jsonl('edges.jsonl')
+    const stopped: string[] = existsSync(path.join(out, 'stopped.json'))
+      ? JSON.parse(readFileSync(path.join(out, 'stopped.json'), 'utf8'))
+      : []
+    const started = Number(/scenario started at (\d+)/.exec(readFileSync(path.join(out, 'k6.log'), 'utf8'))?.[1] ?? 0)
 
     const rows = levelRows(levels, started, ramp, hold, out, samples, edges)
     writeFileSync(
@@ -340,6 +338,7 @@ test('F1/F2: the platform API at levels of VUs, k6 on the runner', async ({ brow
           k6: k6Version,
           k6_cpu_pinning: 'taskset -c 1 (the runner has 2 CPUs; the other is left to its NFS server)',
           runner_host: runner,
+          server_side_sampled_on: `${runner} (test/load/sampler.py, token of test/load/f-sampler.yaml)`,
           api_replicas: replicas,
           rate_limit_note: 'writes are limited to 120 a minute per person per API replica (in memory)',
           members: fixture.users.length,
