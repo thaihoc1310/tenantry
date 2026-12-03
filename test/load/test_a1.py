@@ -21,6 +21,7 @@ class ConditionTiming(unittest.TestCase):
         t.on_event("MODIFIED", cr(ProxyAccessReady="True", ComputeReady="True"), 5.0)
         t.on_event("MODIFIED", cr("Ready", ProxyAccessReady="True", ComputeReady="True"), 6.0)
         self.assertEqual(it.cond, {"ProxyAccessReady": 5.0, "ComputeReady": 1.0})
+        self.assertEqual(it.added, 1.0)
         self.assertEqual(it.ready, 6.0)
 
     def test_frozen_after_ready_and_other_crs_ignored(self):

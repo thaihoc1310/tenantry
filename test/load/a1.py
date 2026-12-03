@@ -9,6 +9,8 @@ wait until the CR is gone and the delete operation finished, then the next.
 
 Two clocks, never mixed:
   op_ms        the server's own: the operation's createdAt -> finishedAt.
+  cr_added_ms  this machine's: from just before the POST to the first watch
+               event of the CR, i.e. the worker applied it (outbox -> cluster).
   ready_ms     this machine's: from just before the POST to the watch event
                in which the CR's phase turned Ready. The <Condition>_ms
                columns are on the same clock: the LAST time each condition
@@ -47,7 +49,7 @@ CRS = "/apis/tenantry.io/v1alpha1/platformworkspaces"
 COLUMNS = (["idx", "name", "mode", "intended_unix_ms", "send_lag_ms", "ack_ms", "ready_ms", "delete_ms", "error"]
            + [c + "_ms" for c in CONDITIONS]
            + ["op_ms", "op_created_at", "op_finished_at", "delete_op_ms", "ready_unix_ms", "gone_unix_ms",
-              "delete_sent_unix_ms", "workspace_id", "operation_id"])
+              "delete_sent_unix_ms", "workspace_id", "operation_id", "cr_added_ms"])
 
 
 def log(*a):
@@ -58,6 +60,7 @@ class Item:
     def __init__(self, idx, name):
         self.idx, self.name = idx, name
         self.sent = self.ack = self.ready = self.delete_sent = self.gone = None
+        self.added = None  # the first event of the CR: the worker applied it (outbox -> cluster)
         self.cond = {}  # condition -> last time it turned True, until Ready
         self.prev = {}  # condition -> its status in the last event seen
         self.error = ""
@@ -82,6 +85,7 @@ class Tracker:
             it = self.items.get(name)
             if it is None:
                 return
+            it.added = it.added or now
             if typ == "DELETED":
                 it.gone = it.gone or now
             elif it.ready is None:  # frozen once Ready
@@ -220,7 +224,7 @@ def row(it):
             + [ms(it.sent, it.cond.get(c)) if it.ready else "" for c in CONDITIONS]
             + [it.op_ms if it.op_ms is not None else "", it.op_created, it.op_finished,
                it.delete_op_ms if it.delete_op_ms is not None else "", unix_ms(it.ready), unix_ms(it.gone),
-               unix_ms(it.delete_sent), it.ws_id, it.op_id])
+               unix_ms(it.delete_sent), it.ws_id, it.op_id, ms(it.sent, it.added)])
 
 
 def write(out, items, meta):
