@@ -78,12 +78,16 @@ demo-purge-test-data: ## Hard purge of e2e*/optest* orgs and accounts (DB, Keycl
 e2e: ## End-to-end tests of the portal on the lab (signs up test accounts e2e*; E2E_SLOW=1 adds the 5-minute refresh test)
 	deploy/cluster/e2e.sh
 
-.PHONY: load-test load-test-check bench-a1
+.PHONY: load-test load-test-check bench-a1 bench-f1 bench-f2
 load-test: ## Load on the platform API with k6 (ADR-0021): LOAD=dry (1 VU, 30 s) or LOAD=full (10->100 VUs, ~16 min, after a probe of the network path); web/e2e/load.spec.ts
 	@test "$(LOAD)" = dry -o "$(LOAD)" = full || { echo "set LOAD=dry or LOAD=full"; exit 2; }
 	LOAD=$(LOAD) deploy/cluster/e2e.sh load.spec.ts
 bench-a1: ## Benchmark A1: BENCH_N Shared Workspaces one at a time, run on BENCH_RUNNER (ssh) next to the cluster; needs BENCH_APISERVER, BENCH_OUT (web/e2e/bench.spec.ts)
 	BENCH=a1 deploy/cluster/e2e.sh bench.spec.ts
+bench-f1: ## Benchmark F1: test/load/api.js at BENCH_LEVELS of VUs, k6 on BENCH_RUNNER, BENCH_REPS times; the API at 1 replica; needs BENCH_OUT (web/e2e/bench.spec.ts)
+	BENCH=f1 deploy/cluster/e2e.sh bench.spec.ts
+bench-f2: ## Benchmark F2: as bench-f1 with the API at 2 replicas (set with helm before)
+	BENCH=f2 deploy/cluster/e2e.sh bench.spec.ts
 load-test-check: ## Offline check of test/load/api.js against a stand-in API (docker, no lab), and of a1.py's condition timing
 	test/load/mock.py
 	python3 test/load/test_a1.py

@@ -4,7 +4,8 @@ call the script makes, and a dry k6 run against it. No lab, no secrets.
 
   test/load/mock.py    # exit 0 when k6 runs clean against a sound stand-in
                        # and stops with 99 against one that answers 500;
-                       # the probe passes, then fails on a 3.2 s DELETE
+                       # the probe passes, then fails on a 3.2 s DELETE;
+                       # MODE=levels reports each level's hold on its own
 """
 import json
 import os
@@ -66,7 +67,7 @@ class API(BaseHTTPRequestHandler):
         pass
 
 
-def k6(port, mode="dry"):
+def k6(port, mode="dry", env=(), summary=None):
     fixture = {"portal": f"http://127.0.0.1:{port}", "org": "o", "toggleGroupId": "g",
                "users": [{"cookie": "s=1", "csrf": "c"}], "workspaces": [{"id": "w", "operationId": "op-0"}]}
     with tempfile.TemporaryDirectory() as data:
@@ -74,9 +75,11 @@ def k6(port, mode="dry"):
         with open(os.open(os.path.join(data, "fixture.json"), os.O_WRONLY | os.O_CREAT, 0o600), "w") as f:
             json.dump(fixture, f)
         here = os.path.dirname(os.path.abspath(__file__))
+        extra = [a for e in env for a in ("-e", e)] + (["-v", f"{os.path.dirname(summary)}:/out"] if summary else [])
+        export = ["--summary-export", f"/out/{os.path.basename(summary)}"] if summary else []
         return subprocess.run(["docker", "run", "--rm", "--network", "host", "--user", f"{os.getuid()}:{os.getgid()}",
-                               "-v", f"{data}:/data:ro",
-                               "-v", f"{here}:/scripts:ro", "-e", f"MODE={mode}", IMAGE, "run", "--quiet",
+                               "-v", f"{data}:/data:ro", *extra,
+                               "-v", f"{here}:/scripts:ro", "-e", f"MODE={mode}", IMAGE, "run", "--quiet", *export,
                                "/scripts/api.js"], capture_output=True, text=True).returncode
 
 
@@ -89,6 +92,11 @@ def main():
     slow = True
     slowProbe = k6(server.server_port, "probe")
     slow = False
+    with tempfile.TemporaryDirectory() as out:
+        summary = os.path.join(out, "summary.json")
+        levels = k6(server.server_port, "levels", ("LEVELS=1,2", "RAMP_S=2", "HOLD_S=4"), summary)
+        metrics = json.load(open(summary))["metrics"] if levels == 0 else {}
+    held = {l: metrics.get(f"http_reqs{{level:{l},phase:hold}}", {}).get("count", 0) for l in (1, 2)}
     print("calls:", json.dumps(seen, sort_keys=True))
     broken = True
     failing = k6(server.server_port)
@@ -97,9 +105,10 @@ def main():
     # error threshold fails the run (k6 exit 99). The probe made, listed
     # and revoked its invitations, and a DELETE over 3 s fails it.
     reached = ("GET /api/v1/me", "GET operations", "PUT workspaces", "POST organizations", "DELETE invitations")
-    ok = sound == 0 and all(seen.get(k) for k in reached) and failing == 99 and probe == 0 and slowProbe == 99
+    ok = (sound == 0 and all(seen.get(k) for k in reached) and failing == 99 and probe == 0 and slowProbe == 99
+          and levels == 0 and all(held.values()))
     print("PASS" if ok else f"FAIL (k6 exit {sound} against the sound stand-in, {failing} against the failing one, "
-          f"probe {probe}, probe with a slow DELETE {slowProbe})")
+          f"probe {probe}, probe with a slow DELETE {slowProbe}, levels {levels} with holds {held})")
     return 0 if ok else 1
 
 

@@ -32,92 +32,13 @@ import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFile
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { expect, test } from '@playwright/test'
-import {
-  api,
-  cleanUp,
-  cleanupAfterAll,
-  deleteWorkspace,
-  kubectl,
-  member,
-  onCleanup,
-  succeeded,
-  until,
-  workspaceOrganization,
-} from './support'
+import { cleanUp, cleanupAfterAll, kubectl, onCleanup } from './support'
+import { loadOrganization, postgres, scrape, serverP95 } from './loadkit'
 
 const mode = process.env.LOAD
 const repo = path.resolve(process.cwd(), '..') // e2e.sh runs Playwright in web/
 
 cleanupAfterAll()
-
-// Client connections to Postgres against its max_connections.
-function postgres() {
-  const out = kubectl(
-    '-n',
-    'tenantry-system',
-    'exec',
-    'postgres-0',
-    '--',
-    'sh',
-    '-c',
-    `psql -U "\${POSTGRES_USER:-postgres}" -d "\${POSTGRES_DB:-tenantry}" -At -F ' ' -c ` +
-      `"SELECT current_setting('max_connections'), count(*) FROM pg_stat_activity WHERE backend_type = 'client backend'"`,
-  )
-  const [max, used] = out.trim().split(' ').map(Number)
-  return { max: max!, used: used! }
-}
-
-// The tenantry_* samples of a platform Service's /metrics; histogram buckets
-// left out but for the API's request durations.
-function scrape(service: string) {
-  const text = kubectl('get', '--raw', `/api/v1/namespaces/tenantry-system/services/${service}:metrics/proxy/metrics`)
-  const out: Record<string, number> = {}
-  for (const line of text.split('\n')) {
-    if (!line.startsWith('tenantry_')) continue
-    if (line.includes('_bucket{') && !line.startsWith(`${DURATION}_bucket{`)) continue
-    const i = line.lastIndexOf(' ')
-    out[line.slice(0, i)] = Number(line.slice(i + 1))
-  }
-  return out
-}
-
-const DURATION = 'tenantry_api_request_duration_seconds'
-
-// The API's p95 per route and method between two scrapes, interpolated in
-// its buckets as Prometheus' histogram_quantile does; past the last bucket
-// it says ">5000".
-function serverP95(first: Record<string, number>, last: Record<string, number>) {
-  const routes = new Map<string, [number, number][]>()
-  for (const [key, v] of Object.entries(last)) {
-    const m = new RegExp(`^${DURATION}_bucket\\{(.*),le="([^"]+)"\\}$`).exec(key)
-    if (!m) continue
-    const le = m[2] === '+Inf' ? Infinity : Number(m[2])
-    const route = m[1]!.replace(/(\w+)="([^"]*)"/g, '$1=$2')
-    routes.set(route, [...(routes.get(route) ?? []), [le, v - (first[key] ?? 0)]])
-  }
-  const out: Record<string, { requests: number; p95ms: number | string }> = {}
-  for (const [route, buckets] of routes) {
-    buckets.sort((a, b) => a[0] - b[0])
-    const total = buckets.at(-1)![1]
-    if (!total) continue
-    const rank = 0.95 * total
-    let [prevLe, prevN] = [0, 0]
-    for (const [le, n] of buckets) {
-      if (n >= rank) {
-        out[route] = {
-          requests: total,
-          p95ms:
-            le === Infinity
-              ? `>${prevLe * 1000}`
-              : Math.round((prevLe + ((le - prevLe) * (rank - prevN)) / (n - prevN || 1)) * 1000),
-        }
-        break
-      }
-      ;[prevLe, prevN] = [le, n]
-    }
-  }
-  return out
-}
 
 const attempt = <T>(f: () => T) => {
   try {
@@ -143,72 +64,13 @@ test('the platform API under load', async ({ browser }) => {
   console.log(`load ${mode}: Postgres ${before.used} of ${before.max} client connections before the start`)
   if (before.used > 0.8 * before.max) throw new Error('Postgres is past 80 % of its connections already')
 
-  // An organization of OrgAdmins (a binding's role is theirs to change),
-  // a group whose role is toggled, and small Shared Workspaces.
   const workspaces = full ? 4 : 1
-  const people = full ? 10 : 1
-  const { owner, slug, admins } = await workspaceOrganization(browser, 'e2eload', workspaces, 5, people + 2) // + room for the probe's invitations
-  const g = await api(owner.page, 'POST', `/organizations/${slug}/groups`, { name: 'toggled' }, crypto.randomUUID())
-  expect(g.status, JSON.stringify(g.body)).toBe(201)
-  const toggleGroupId = g.body.id as string
-  await until('group toggled in Keycloak', async () => {
-    const r = await api(owner.page, 'GET', `/organizations/${slug}/groups`)
-    const t = (r.body.items as { id: string; syncStatus: string }[]).find((x) => x.id === toggleGroupId)
-    return t?.syncStatus === 'Synced' ? true : undefined
-  })
-  const members = []
-  for (let i = 0; i < people; i++) members.push(await member(browser, owner.page, slug, [], 'OrgAdmin'))
-
-  const made: { id: string; operationId: string }[] = []
-  for (let i = 1; i <= workspaces; i++) {
-    const r = await api(
-      owner.page,
-      'POST',
-      `/organizations/${slug}/workspaces`,
-      {
-        slug: `l${i}`,
-        displayName: `Load ${i}`,
-        clusterId: 'cluster-a',
-        compute: { mode: 'Shared', sharedPoolId: 'shared-general' },
-        resources: {
-          requestsCpu: '100m',
-          requestsMemory: '128Mi',
-          limitsCpu: '200m',
-          limitsMemory: '256Mi',
-          pods: 4,
-          requestsStorage: '1Gi',
-          namespaceQuota: 1,
-        },
-        namespaces: [],
-        bindings: [
-          { groupId: admins.id, role: 'TenantOwner' },
-          { groupId: toggleGroupId, role: 'Viewer' },
-        ],
-      },
-      crypto.randomUUID(),
-    )
-    expect(r.status, JSON.stringify(r.body)).toBe(202)
-    const id = r.body.workspace.id as string
-    onCleanup(`workspace l${i}`, () => deleteWorkspace(owner.page, id, `l${i}`, `${slug}-l${i}`))
-    made.push({ id, operationId: r.body.operation.id })
-  }
-  for (const w of made) await succeeded(owner.page, w.operationId)
+  const fixture = await loadOrganization(browser, portal, 'e2eload', workspaces, full ? 10 : 1)
 
   // The members' sessions, for k6 only.
   const data = mkdtempSync(path.join(tmpdir(), 'tenantry-load-'))
   onCleanup('the sessions file', async () => rmSync(data, { recursive: true, force: true }))
-  const users = []
-  for (const m of members) {
-    const cookies = await m.page.context().cookies(portal)
-    const csrf = cookies.find((c) => c.name === '__Host-tenantry_csrf')?.value
-    expect(csrf, 'a CSRF cookie').toBeTruthy()
-    users.push({ cookie: cookies.map((c) => `${c.name}=${c.value}`).join('; '), csrf: decodeURIComponent(csrf!) })
-  }
-  writeFileSync(
-    path.join(data, 'fixture.json'),
-    JSON.stringify({ portal: portal.replace(/\/$/, ''), org: slug, toggleGroupId, users, workspaces: made }),
-    { mode: 0o600 },
-  )
+  writeFileSync(path.join(data, 'fixture.json'), JSON.stringify(fixture), { mode: 0o600 })
 
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
   const out = path.join(repo, 'test/load/results', `${stamp}-${mode}`)

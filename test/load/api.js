@@ -11,6 +11,10 @@
 //    5 %  a Namespace created then deleted (namespace.create, .delete).
 //
 // MODE=full: 10 -> 25 -> 50 -> 100 VUs, 1 min ramp + 3 min hold each.
+// MODE=levels (benchmark F1, F2): LEVELS VUs (10,25,50,100,150,200 unless
+// set), each RAMP_S of ramp (60) then HOLD_S of hold (180). Every sample is
+// tagged with the level and phase (ramp, hold) it was taken in, and the
+// summary carries each level's hold on its own: durations, requests, errors.
 // MODE=dry: 1 VU for 30 s, to check the whole chain before a real run.
 // MODE=probe: before either, 10 rounds of an invitation created, listed and
 // revoked (database only), 3 s apart, through the same network path. It
@@ -25,9 +29,10 @@
 // outside when Postgres connections pass 80 %.
 import http from "k6/http";
 import { sleep } from "k6";
+import exec from "k6/execution";
 import { Counter, Rate, Trend } from "k6/metrics";
 
-const fixture = JSON.parse(open("/data/fixture.json"));
+const fixture = JSON.parse(open(__ENV.FIXTURE || "/data/fixture.json"));
 const BASE = `${fixture.portal}/api/v1`;
 const MODE = __ENV.MODE || "dry";
 
@@ -66,6 +71,31 @@ for (const name of [
   thresholds[`http_req_duration{name:${name}}`] = ["max>=0"];
 }
 
+const LEVELS = (__ENV.LEVELS || "10,25,50,100,150,200").split(",").map(Number);
+const RAMP_S = Number(__ENV.RAMP_S || 60);
+const HOLD_S = Number(__ENV.HOLD_S || 180);
+const levelThresholds = { ...thresholds };
+for (const l of LEVELS) {
+  const at = `{level:${l},phase:hold}`;
+  levelThresholds[`http_req_duration${at}`] = ["max>=0"];
+  levelThresholds[`http_reqs${at}`] = ["count>=0"];
+  levelThresholds[`errors${at}`] = ["rate>=0"];
+  levelThresholds[`limited_429${at}`] = ["count>=0"];
+  levelThresholds[`busy_409${at}`] = ["count>=0"];
+}
+
+// The level and phase this moment of a MODE=levels run is in, as tags on
+// everything the VU records next (requests and the counters alike).
+function stamp() {
+  const t = (Date.now() - exec.scenario.startTime) / 1000;
+  const i = Math.floor(t / (RAMP_S + HOLD_S));
+  const tags = exec.vu.metrics.tags;
+  tags.level = i < LEVELS.length ? String(LEVELS[i]) : "down";
+  tags.phase = t - i * (RAMP_S + HOLD_S) < RAMP_S ? "ramp" : "hold";
+}
+
+const fullStats = ["avg", "min", "med", "p(90)", "p(95)", "p(99)", "max"];
+
 const probeThresholds = {
   http_req_failed: ["rate==0"],
   ...Object.fromEntries(
@@ -90,37 +120,54 @@ export const options =
         thresholds: probeThresholds,
         summaryTrendStats: ["avg", "med", "p(95)", "max"],
       }
-    : MODE === "full"
+    : MODE === "levels"
       ? {
           scenarios: {
-            ramp: {
+            levels: {
               executor: "ramping-vus",
               startVUs: 0,
-              stages: [10, 25, 50, 100].flatMap((n) => [
-                { duration: "1m", target: n },
-                { duration: "3m", target: n },
+              stages: LEVELS.flatMap((n) => [
+                { duration: `${RAMP_S}s`, target: n },
+                { duration: `${HOLD_S}s`, target: n },
               ]),
               gracefulRampDown: "30s",
               gracefulStop: "2m",
             },
           },
-          thresholds,
-          summaryTrendStats: [
-            "avg",
-            "min",
-            "med",
-            "p(90)",
-            "p(95)",
-            "p(99)",
-            "max",
-          ],
+          thresholds: levelThresholds,
+          summaryTrendStats: fullStats,
         }
-      : {
-          vus: 1,
-          duration: "30s",
-          thresholds,
-          summaryTrendStats: ["avg", "med", "p(95)", "max"],
-        };
+      : MODE === "full"
+        ? {
+            scenarios: {
+              ramp: {
+                executor: "ramping-vus",
+                startVUs: 0,
+                stages: [10, 25, 50, 100].flatMap((n) => [
+                  { duration: "1m", target: n },
+                  { duration: "3m", target: n },
+                ]),
+                gracefulRampDown: "30s",
+                gracefulStop: "2m",
+              },
+            },
+            thresholds,
+            summaryTrendStats: [
+              "avg",
+              "min",
+              "med",
+              "p(90)",
+              "p(95)",
+              "p(99)",
+              "max",
+            ],
+          }
+        : {
+            vus: 1,
+            duration: "30s",
+            thresholds,
+            summaryTrendStats: ["avg", "med", "p(95)", "max"],
+          };
 
 // Each VU is one of the members, round robin, so the write limit is shared out.
 function who() {
@@ -133,6 +180,7 @@ function who() {
 }
 
 function call(method, path, name, body, headers) {
+  if (MODE === "levels") stamp();
   const res = http.request(
     method,
     BASE + path,
@@ -274,6 +322,10 @@ function probe() {
 
 export default function () {
   if (MODE === "probe") return probe();
+  if (MODE === "levels" && __VU === 1 && __ITER === 0)
+    console.log(
+      `levels: scenario started at ${exec.scenario.startTime} (unix ms)`,
+    );
   const r = Math.random();
   if (r < 0.7) {
     read();

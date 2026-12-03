@@ -20,9 +20,10 @@
 // The runner must resolve the portal's name to the cluster's LAN address
 // itself (/etc/hosts), or the requests go out to the public address and back.
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { expect, test } from '@playwright/test'
+import { loadOrganization, postgres, scrape, scrapeApiPods, serverQuantiles } from './loadkit'
 import { cleanupAfterAll, kubectl, kubectlIn, onCleanup, workspaceOrganization } from './support'
 
 const repo = path.resolve(process.cwd(), '..') // e2e.sh runs Playwright in web/
@@ -147,3 +148,327 @@ test('A1: Shared Workspaces one at a time, timed on the runner', async ({ browse
     }
   }
 })
+
+// F1 and F2 of the benchmark: test/load/api.js at levels of VUs (MODE=levels),
+// k6 on the runner pinned to one CPU (taskset -c 1: the runner also serves
+// Postgres' NFS volume), BENCH_REPS repetitions on one organization. Skipped
+// unless BENCH=f1 (the API at 1 replica) or BENCH=f2 (2); the replicas are
+// set beforehand with helm, this checks them and changes nothing.
+//
+//   BENCH_RUNNER, BENCH_OUT   as for A1; results in <BENCH_OUT>/<rep>/
+//   BENCH_REPS                repetitions (default 3 for f1, 2 for f2)
+//   BENCH_LEVELS              VUs (default 10,25,50,100,150,200,300)
+//   BENCH_RAMP_S, BENCH_HOLD_S  per level (default 60, 180)
+//
+// Here, every 15 s: Postgres connections (k6 stopped past 80 %), the
+// platform's metrics, kubectl top. At each hold's start and end: the API's
+// duration histogram, every API Pod scraped on its own. On the runner: its
+// /proc/stat every 5 s. Each rep writes levels.csv, one row per level's hold:
+// client and server percentiles, throughput, errors, 429/409, Postgres, API
+// CPU and memory, the runner's CPU and iowait; a hold with the runner over
+// 80 % CPU or 20 % iowait is marked runner_bound (not evidence about the API).
+test('F1/F2: the platform API at levels of VUs, k6 on the runner', async ({ browser }) => {
+  const mode = process.env.BENCH
+  test.skip(mode !== 'f1' && mode !== 'f2', 'set BENCH=f1 or BENCH=f2 (make bench-f1, bench-f2)')
+  test.setTimeout(10 * 60 * 60_000)
+  const runner = env('BENCH_RUNNER')
+  const outRoot = env('BENCH_OUT')
+  const reps = Number(process.env.BENCH_REPS ?? (mode === 'f1' ? 3 : 2))
+  const levels = (process.env.BENCH_LEVELS ?? '10,25,50,100,150,200,300').split(',').map(Number)
+  const ramp = Number(process.env.BENCH_RAMP_S ?? 60)
+  const hold = Number(process.env.BENCH_HOLD_S ?? 180)
+  const replicas = mode === 'f1' ? 1 : 2
+  const portal = test.info().project.use.baseURL!.replace(/\/$/, '')
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
+  const repNames = Array.from({ length: reps }, (_, i) => `${process.env.BENCH_REP_PREFIX ?? 'r'}${i + 1}`)
+  for (const r of repNames) expect(existsSync(path.join(outRoot, r)), `${outRoot}/${r} exists already`).toBe(false)
+
+  const deploy = JSON.parse(kubectl('-n', 'tenantry-system', 'get', 'deploy', 'tenantry-api', '-o', 'json')) as {
+    spec: { replicas: number; template: { spec: { containers: { image: string }[] } } }
+    status: { readyReplicas?: number }
+  }
+  expect([deploy.spec.replicas, deploy.status.readyReplicas], 'API replicas (set with helm before)').toEqual([
+    replicas,
+    replicas,
+  ])
+  const ssh = (cmd: string, input = '') =>
+    execFileSync('ssh', ['-o', 'BatchMode=yes', runner, cmd], {
+      input,
+      encoding: 'utf8',
+      stdio: ['pipe', 'pipe', 'pipe'],
+    })
+  const k6Version = ssh('k6 version').trim()
+  const before = postgres()
+  if (before.used > 0.8 * before.max) throw new Error('Postgres is past 80 % of its connections already')
+
+  const fixture = await loadOrganization(browser, portal, 'e2ebench', 4, 10)
+  const base = `/root/bench/${mode}/${stamp}`
+  onCleanup('the sessions on the runner', async () => {
+    ssh(`systemctl stop 'bench-${mode}-*' 2>/dev/null; rm -f ${base}/fixture.json`)
+  })
+  ssh(`umask 077; mkdir -p ${base} && cat > ${base}/fixture.json`, JSON.stringify(fixture))
+  ssh(`cat > ${base}/api.js`, readFileSync(path.join(repo, 'test/load/api.js'), 'utf8'))
+
+  const unitName = (rep: string, name: string) => `bench-${mode}-${stamp.toLowerCase()}-${rep}-${name}`
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+  // A transient unit on the runner; resolves with its exit code, written to <dir>/<name>.exit.
+  const unitRun = async (dir: string, name: string, cmd: string, tick?: () => void) => {
+    const unit = unitName(path.basename(dir), name)
+    ssh(
+      `systemd-run --unit ${unit} --collect -p WorkingDirectory=${dir} sh -c "${cmd}; echo \\$? > ${dir}/${name}.exit"`,
+    )
+    for (;;) {
+      await sleep(5_000)
+      tick?.()
+      try {
+        const code = ssh(`cat ${dir}/${name}.exit 2>/dev/null || true`).trim()
+        if (code) return Number(code)
+      } catch (e) {
+        console.log(`${mode}: ssh to ${runner} failed (${String(e).slice(0, 120)}); the run goes on there`)
+      }
+    }
+  }
+  const k6 = (dir: string, name: string, k6mode: string, summary: string, extra = '') =>
+    `taskset -c 1 k6 run --summary-export ${dir}/${summary} -e MODE=${k6mode} -e FIXTURE=${base}/fixture.json ` +
+    `${extra} ${base}/api.js > ${dir}/${name}.log 2>&1`
+
+  for (const [ri, rep] of repNames.entries()) {
+    if (ri > 0) await sleep(120_000) // the platform settles between repetitions
+    const dir = `${base}/${rep}`
+    const out = path.join(outRoot, rep)
+    mkdirSync(out, { recursive: true })
+    ssh(`mkdir -p ${dir}`)
+
+    // The probe: a sound path before the load.
+    const probe = await unitRun(dir, 'probe', k6(dir, 'probe', 'probe', 'probe.json'))
+    if (probe !== 0) throw new Error(`${rep}: the probe failed (k6 exit ${probe}); see ${dir}/probe.log`)
+
+    // The runner's CPU every 5 s, for as long as the load runs.
+    const cpuUnit = unitName(rep, 'cpu')
+    ssh(
+      `systemd-run --unit ${cpuUnit} --collect sh -c ` +
+        `'while :; do echo "$(date +%s.%N) $(grep ^cpu /proc/stat | tr "\\n" ";")"; sleep 5; done >> ${dir}/cpu.log'`,
+    )
+
+    const samples: { t: number; pg?: { used: number; max: number }; top?: string }[] = []
+    const edges: {
+      t: number
+      level: number
+      edge: 'start' | 'end'
+      pods: string[]
+      buckets: Record<string, number>
+    }[] = []
+    let started = 0 // the scenario's start on the runner's clock, unix ms
+    let lastSample = 0
+    const stopped: string[] = []
+    // The API's histogram at each hold's start and end: on a timer once the
+    // start is known (on time to a second or two), again from tick if a scrape failed.
+    const timers: ReturnType<typeof setTimeout>[] = []
+    const edgeAt = (level: number, edge: 'start' | 'end') => {
+      if (edges.some((e) => e.level === level && e.edge === edge)) return
+      const s = attempt(scrapeApiPods)
+      if (!('error' in s)) edges.push({ t: Date.now(), level, edge, ...s })
+    }
+    const due = () =>
+      levels.flatMap((level, i) => [
+        { level, edge: 'start' as const, at: started + (i * (ramp + hold) + ramp) * 1000 },
+        { level, edge: 'end' as const, at: started + (i + 1) * (ramp + hold) * 1000 },
+      ])
+    const tick = () => {
+      const now = Date.now()
+      if (!started) {
+        const m = /scenario started at (\d+)/.exec(
+          String(attempt(() => ssh(`grep -m1 'scenario started' ${dir}/k6.log 2>/dev/null || true`))),
+        )
+        if (m) {
+          started = Number(m[1])
+          for (const d of due()) timers.push(setTimeout(() => edgeAt(d.level, d.edge), Math.max(0, d.at - Date.now())))
+        }
+      }
+      if (started) for (const d of due()) if (now >= d.at + 10_000) edgeAt(d.level, d.edge)
+      if (now - lastSample < 15_000) return
+      lastSample = now
+      const pg = attempt(postgres)
+      const top = attempt(() => kubectl('-n', 'tenantry-system', 'top', 'pod', '--no-headers'))
+      const sample = { t: now, pg: 'used' in pg ? pg : undefined, top: typeof top === 'string' ? top : undefined }
+      samples.push(sample)
+      appendFileSync(
+        path.join(out, 'metrics.jsonl'),
+        JSON.stringify({
+          ...sample,
+          t: new Date(now).toISOString(),
+          provisioning: attempt(() => scrape('tenantry-worker-provisioning-metrics')),
+        }) + '\n',
+      )
+      if (sample.pg && sample.pg.used > 0.8 * sample.pg.max && !stopped.length) {
+        stopped.push(`Postgres ${sample.pg.used} of ${sample.pg.max} client connections, past 80 %`)
+        console.log(`${mode} ${rep}: STOP, ${stopped[0]}`)
+        attempt(() => ssh(`systemctl kill -s INT ${unitName(rep, 'k6')}`))
+      }
+    }
+
+    const t0 = Date.now()
+    const extra = `-e LEVELS=${levels.join(',')} -e RAMP_S=${ramp} -e HOLD_S=${hold}`
+    const code = await unitRun(dir, 'k6', k6(dir, 'k6', 'levels', 'summary.json', extra), tick)
+    const t1 = Date.now()
+    timers.forEach(clearTimeout)
+    attempt(() => ssh(`systemctl stop ${cpuUnit}`))
+    execFileSync('sh', [
+      '-c',
+      `ssh -o BatchMode=yes ${runner} 'tar -C ${dir} -cf - summary.json k6.log probe.json probe.log cpu.log' | tar -C "${out}" -xf -`,
+    ])
+    writeFileSync(path.join(out, 'edges.json'), JSON.stringify(edges) + '\n')
+
+    const rows = levelRows(levels, started, ramp, hold, out, samples, edges)
+    writeFileSync(
+      path.join(out, 'levels.csv'),
+      [Object.keys(rows[0]!).join(','), ...rows.map((r) => Object.values(r).join(','))].join('\n') + '\n',
+    )
+    writeFileSync(
+      path.join(out, 'meta.json'),
+      JSON.stringify(
+        {
+          exp: mode!.toUpperCase(),
+          config: `api-replicas-${replicas}`,
+          rep,
+          t_start: new Date(t0).toISOString(),
+          t_end: new Date(t1).toISOString(),
+          scenario_start_unix_ms: started,
+          levels,
+          ramp_s: ramp,
+          hold_s: hold,
+          k6: k6Version,
+          k6_cpu_pinning: 'taskset -c 1 (the runner has 2 CPUs; the other is left to its NFS server)',
+          runner_host: runner,
+          api_replicas: replicas,
+          rate_limit_note: 'writes are limited to 120 a minute per person per API replica (in memory)',
+          members: fixture.users.length,
+          workspaces: fixture.workspaces.length,
+          org: fixture.org,
+          commit: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim(),
+          images: { api: deploy.spec.template.spec.containers[0]!.image },
+          k6_exit: code,
+          stopped,
+        },
+        null,
+        2,
+      ) + '\n',
+    )
+    console.log(`${mode} ${rep}: k6 exit ${code}; ${path.join(out, 'levels.csv')}`)
+    for (const r of rows) console.log(`  ${JSON.stringify(r)}`)
+    expect(stopped, 'stopped for Postgres connections').toEqual([])
+    expect(code, 'k6 exit code (99: a threshold was crossed)').toBe(0)
+  }
+})
+
+const attempt = <T>(f: () => T) => {
+  try {
+    return f()
+  } catch (e) {
+    return { error: String(e instanceof Error ? e.message : e).slice(0, 200) }
+  }
+}
+
+// One row per level's hold, from k6's summary (client side), the histogram
+// at the hold's edges (server side), the 15-s samples and the runner's CPU.
+function levelRows(
+  levels: number[],
+  started: number,
+  ramp: number,
+  hold: number,
+  out: string,
+  samples: { t: number; pg?: { used: number; max: number }; top?: string }[],
+  edges: { t: number; level: number; edge: 'start' | 'end'; buckets: Record<string, number> }[],
+) {
+  const summary =
+    (
+      attempt(() => JSON.parse(readFileSync(path.join(out, 'summary.json'), 'utf8'))) as {
+        metrics?: Record<string, Record<string, number>>
+      }
+    ).metrics ?? {}
+  // /proc/stat lines: "<unix s> cpu a b c …;cpu0 …;cpu1 …;"
+  const cpu = (attempt(() => readFileSync(path.join(out, 'cpu.log'), 'utf8')) as string)
+    .toString()
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => {
+      const [t, rest] = [Number(line.slice(0, line.indexOf(' '))), line.slice(line.indexOf(' ') + 1)]
+      const cpus = Object.fromEntries(
+        rest
+          .split(';')
+          .filter(Boolean)
+          .map((c) => {
+            const [name, ...v] = c.trim().split(/\s+/)
+            return [name!, v.slice(0, 8).map(Number)]
+          }),
+      )
+      return { t: t * 1000, cpus }
+    })
+  const busy = (from: number, to: number, which: string) => {
+    const inside = cpu.filter((c) => c.t >= from && c.t <= to && c.cpus[which])
+    if (inside.length < 2) return { busy: NaN, iowait: NaN }
+    const [a, b] = [inside[0]!.cpus[which]!, inside.at(-1)!.cpus[which]!]
+    const d = b.map((x, i) => x - a[i]!)
+    const total = d.reduce((s, x) => s + x, 0)
+    // user nice system idle iowait irq softirq steal
+    return { busy: (100 * (total - d[3]! - d[4]!)) / total, iowait: (100 * d[4]!) / total }
+  }
+  // kubectl top: "<pod> <cpu>m <mem>Mi" per line; the API Pods summed.
+  const apiTop = (top = '') =>
+    top
+      .split('\n')
+      .filter((l) => l.startsWith('tenantry-api-'))
+      .map((l) => l.trim().split(/\s+/))
+      .reduce((s, [, c, m]) => ({ cpu: s.cpu + parseInt(c!), mem: s.mem + parseInt(m!) }), { cpu: 0, mem: 0 })
+  const r1 = (x: number) => (Number.isFinite(x) ? Math.round(x * 10) / 10 : '')
+
+  return levels.map((level, i) => {
+    const from = started + (i * (ramp + hold) + ramp) * 1000
+    const to = started + (i + 1) * (ramp + hold) * 1000
+    const at = `{level:${level},phase:hold}`
+    const d = summary[`http_req_duration${at}`] ?? {}
+    const reqs = summary[`http_reqs${at}`]?.count ?? 0
+    const first = edges.find((e) => e.level === level && e.edge === 'start')
+    const last = edges.find((e) => e.level === level && e.edge === 'end')
+    const server = first && last ? serverQuantiles(first.buckets, last.buckets, [0.5, 0.95, 0.99]) : undefined
+    const during = samples.filter((s) => s.t >= from && s.t <= to)
+    // Gaps in the samples (this machine asleep, the network down): over 45 s, the hold is not sound.
+    const times = [from, ...during.map((s) => s.t), to]
+    const gap = Math.max(...times.slice(1).map((t, j) => t - times[j]!)) / 1000
+    const top = during.map((s) => apiTop(s.top))
+    const host = busy(from, to, 'cpu')
+    const k6cpu = busy(from, to, 'cpu1')
+    return {
+      level,
+      hold_start_unix_ms: started ? from : '',
+      hold_end_unix_ms: started ? to : '',
+      requests: reqs,
+      rps: r1(reqs / hold),
+      client_p50_ms: r1(d.med ?? NaN),
+      client_p95_ms: r1(d['p(95)'] ?? NaN),
+      client_p99_ms: r1(d['p(99)'] ?? NaN),
+      client_max_ms: r1(d.max ?? NaN),
+      errors_rate: summary[`errors${at}`]?.value ?? '',
+      limited_429: summary[`limited_429${at}`]?.count ?? 0,
+      busy_409: summary[`busy_409${at}`]?.count ?? 0,
+      server_requests: server?.requests ?? '',
+      // The scrapes' own times: the server's window is [start, end] of these, near the hold's.
+      server_from_late_s: first ? r1((first.t - from) / 1000) : '',
+      server_to_late_s: last ? r1((last.t - to) / 1000) : '',
+      server_p50_ms: server?.p50ms ?? '',
+      server_p95_ms: server?.p95ms ?? '',
+      server_p99_ms: server?.p99ms ?? '',
+      pg_conn_max: Math.max(0, ...during.map((s) => s.pg?.used ?? 0)),
+      pg_max_connections: during.find((s) => s.pg)?.pg?.max ?? '',
+      api_cpu_m_max: Math.max(0, ...top.map((t) => t.cpu)),
+      api_mem_mi_max: Math.max(0, ...top.map((t) => t.mem)),
+      samples: during.length,
+      max_sample_gap_s: started ? r1(gap) : '',
+      edges_ok: first && last ? 1 : 0,
+      runner_cpu_pct: r1(host.busy),
+      runner_iowait_pct: r1(host.iowait),
+      runner_cpu1_pct: r1(k6cpu.busy),
+      runner_bound: host.busy > 80 || host.iowait > 20 ? 1 : 0,
+    }
+  })
+}
