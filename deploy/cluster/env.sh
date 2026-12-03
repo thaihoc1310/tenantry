@@ -18,7 +18,7 @@ INGRESS_NODE="${INGRESS_NODE:-fdp-k8s-cp1}"
 # its static Pod manifest can carry (70-apiserver.sh). Needs passwordless sudo.
 CONTROL_PLANE_SSH="${CONTROL_PLANE_SSH:-fdp-k8s-cp1}"
 SYSTEM_NODES="${SYSTEM_NODES:-fdp-k8s-wk1}"
-SHARED_NODES="${SHARED_NODES:-fdp-k8s-wk2 fdp-k8s-wk3}"
+SHARED_NODES="${SHARED_NODES:-fdp-k8s-wk2}" # wk3 left the lab on 2026-12-03
 
 # NFS export behind StorageClass standard (05 §9): one VM outside the cluster.
 NFS_SERVER="${NFS_SERVER:-172.21.92.161}"
