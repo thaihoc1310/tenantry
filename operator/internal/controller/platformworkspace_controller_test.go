@@ -14,6 +14,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/tools/events"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -566,5 +567,56 @@ func TestWorkspaceWaitsForReplicas(t *testing.T) {
 	reconcileOnce(t, r, "acme-rep")
 	if c := condition(getWorkspace(t, "acme-rep"), v1.ConditionPolicyReady); c.Status != metav1.ConditionTrue {
 		t.Errorf("cordoned with every copy in place: %+v", c)
+	}
+}
+
+// countingClient counts the server-side applies that reach the API server.
+type countingClient struct {
+	client.Client
+	applies int
+}
+
+func (c *countingClient) Apply(ctx context.Context, obj runtime.ApplyConfiguration, opts ...client.ApplyOption) error {
+	c.applies++
+	return c.Client.Apply(ctx, obj, opts...)
+}
+
+// A pass that would apply what the last one did to objects nobody wrote
+// since sends nothing; a binding removed is still applied away, and an
+// operator that remembers nothing (restarted) applies everything again.
+func TestWorkspaceSkipsUnchangedApplies(t *testing.T) {
+	needEnv(t)
+	ctx := context.Background()
+	counting := &countingClient{Client: testClient}
+	r := newWorkspaceReconciler()
+	r.Client = counting
+	if err := testClient.Create(ctx, newWorkspace("acme-noop")); err != nil {
+		t.Fatal(err)
+	}
+	reconcileOnce(t, r, "acme-noop")
+	capsuleReconciles(t, "acme-noop")
+	reconcileOnce(t, r, "acme-noop") // the Tenant's status changed: applied again
+
+	counting.applies = 0
+	reconcileOnce(t, r, "acme-noop")
+	if counting.applies != 0 {
+		t.Errorf("%d applies on a pass with nothing to change", counting.applies)
+	}
+
+	ws := getWorkspace(t, "acme-noop")
+	ws.Spec.AccessBindings = ws.Spec.AccessBindings[:1] // the Developer binding goes
+	if err := testClient.Update(ctx, ws); err != nil {
+		t.Fatal(err)
+	}
+	reconcileOnce(t, r, "acme-noop")
+	if b, found, _ := unstructured.NestedSlice(getTenant(t, "acme-noop").Object, "spec", "additionalRoleBindings"); found {
+		t.Errorf("the removed binding is still on the Tenant: %v", b)
+	}
+
+	subreconciler.ForgetApplied(ws.Spec.WorkspaceID)
+	counting.applies = 0
+	reconcileOnce(t, r, "acme-noop")
+	if counting.applies == 0 {
+		t.Error("nothing applied after the memory was dropped")
 	}
 }

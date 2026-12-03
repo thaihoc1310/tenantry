@@ -9,6 +9,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -74,6 +75,8 @@ func main() {
 		log.Error(err, "loading the kubeconfig")
 		os.Exit(1)
 	}
+	ipamBlocks := &unstructured.Unstructured{}
+	ipamBlocks.SetGroupVersionKind(render.IPAMBlockGVK)
 	mgr, err := ctrl.NewManager(cfg, ctrl.Options{
 		Scheme: scheme,
 		Metrics: metricsserver.Options{
@@ -83,6 +86,11 @@ func main() {
 		Cache: cache.Options{SyncPeriod: &resync, ByObject: map[client.Object]cache.ByObject{
 			&corev1.Pod{}: controller.PendingPodsOnly,
 		}},
+		// Capsule's and Calico's objects are read as unstructured, from the
+		// informers the Workspace controller's watches already keep, not from
+		// the API server on every pass. Calico's IPAMBlocks are not watched:
+		// read live.
+		Client: client.Options{Cache: &client.CacheOptions{Unstructured: true, DisableFor: []client.Object{ipamBlocks}}},
 	})
 	if err != nil {
 		log.Error(err, "creating the manager")
@@ -105,7 +113,9 @@ func main() {
 		BlockedAfter: blockedAfter,
 		Proxy:        proxyProber(mgr.GetClient(), serviceAccount, proxyURL, proxyProbe),
 		APIReader:    mgr.GetAPIReader(),
-		Replicas:     &subreconciler.Replicas{Reader: mgr.GetAPIReader()},
+		// Live reads: the operator may only get LimitRanges and NetworkPolicies,
+		// and a cached read would start an informer that can never sync.
+		Replicas: &subreconciler.Replicas{Reader: mgr.GetAPIReader()},
 	}).SetupWithManager(mgr))
 	must("setting up platformsharedpool", (&controller.PlatformSharedPoolReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr))
 	must("setting up platformnodegrant", (&controller.PlatformNodeGrantReconciler{Client: mgr.GetClient(), APIReader: mgr.GetAPIReader()}).SetupWithManager(mgr))

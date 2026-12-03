@@ -5,13 +5,20 @@ package subreconciler
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"sync"
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	v1 "github.com/thaihoc1310/tenantry/operator/api/v1alpha1"
 )
 
 // FieldManager of every server-side apply of the controller (IMPLEMENTATION-PLAN §4.2).
@@ -66,8 +73,89 @@ func failure(t string, err error) Result {
 
 // Apply server-side applies obj, taking over fields someone else changed
 // (drift is restored, PRODUCT-PLAN §14.4), and reads the result back into obj.
+//
+// An apply that would send what the last one sent, to an object nobody has
+// written since (same resourceVersion), would change nothing: it is skipped
+// and obj is the live object (B5: six such applies a pass, each through
+// Capsule's webhooks). Any write to the object, a spec that renders
+// differently or a restart of the operator (nothing remembered) applies again.
+// Whether obj merely contains what is wanted is not enough: a field the
+// render no longer sends (additionalRoleBindings once the last binding goes)
+// must be applied away.
 func Apply(ctx context.Context, c client.Client, obj *unstructured.Unstructured) error {
-	return c.Apply(ctx, client.ApplyConfigurationFromUnstructured(obj), client.ForceOwnership, client.FieldOwner(FieldManager))
+	raw, err := json.Marshal(obj.Object)
+	if err != nil {
+		return err
+	}
+	sum := sha256.Sum256(raw)
+	key := obj.GroupVersionKind().String() + "/" + obj.GetNamespace() + "/" + obj.GetName()
+	applied.Lock()
+	last, seen := applied.m[key]
+	applied.Unlock()
+	if seen && last.sum == sum {
+		if live, err := readLive(ctx, c, obj); err == nil && live.GetResourceVersion() == last.rv {
+			obj.Object = live.Object
+			return nil
+		}
+	}
+	if err := c.Apply(ctx, client.ApplyConfigurationFromUnstructured(obj), client.ForceOwnership, client.FieldOwner(FieldManager)); err != nil {
+		return err
+	}
+	applied.Lock()
+	applied.m[key] = appliedObject{sum: sum, rv: obj.GetResourceVersion(), workspaceID: obj.GetLabels()[v1.LabelWorkspaceID]}
+	applied.Unlock()
+	return nil
+}
+
+// applied is what Apply last sent to each object, by GVK/namespace/name.
+var applied = struct {
+	sync.Mutex
+	m map[string]appliedObject
+}{m: map[string]appliedObject{}}
+
+type appliedObject struct {
+	sum         [sha256.Size]byte
+	rv          string
+	workspaceID string
+}
+
+// ForgetApplied drops what Apply remembers of a deleted Workspace's objects.
+func ForgetApplied(workspaceID string) {
+	applied.Lock()
+	defer applied.Unlock()
+	for k, o := range applied.m {
+		if o.workspaceID == workspaceID {
+			delete(applied.m, k)
+		}
+	}
+}
+
+// readLive reads obj's object as it is, from the manager's cache: typed when
+// the scheme knows the kind (Namespace, Ingress), so no second informer
+// starts beside the typed one.
+func readLive(ctx context.Context, c client.Client, obj *unstructured.Unstructured) (*unstructured.Unstructured, error) {
+	gvk := obj.GroupVersionKind()
+	key := client.ObjectKeyFromObject(obj)
+	typed, err := c.Scheme().New(gvk)
+	if err != nil {
+		live := &unstructured.Unstructured{}
+		live.SetGroupVersionKind(gvk)
+		return live, c.Get(ctx, key, live)
+	}
+	o, ok := typed.(client.Object)
+	if !ok {
+		return nil, fmt.Errorf("%s is not an object", gvk)
+	}
+	if err := c.Get(ctx, key, o); err != nil {
+		return nil, err
+	}
+	m, err := runtime.DefaultUnstructuredConverter.ToUnstructured(o)
+	if err != nil {
+		return nil, err
+	}
+	live := &unstructured.Unstructured{Object: m}
+	live.SetGroupVersionKind(gvk)
+	return live, nil
 }
 
 // IsTransient tells a step's error worth returning to controller-runtime (it
