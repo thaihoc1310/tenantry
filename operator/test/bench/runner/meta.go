@@ -57,6 +57,8 @@ type meta struct {
 	ClusterResetAt string            `json:"cluster_reset_at,omitempty"`
 	Versions       map[string]string `json:"versions"`
 	Args           []string          `json:"args"`
+	// NsRetryPolicy (capsule mode): what the runner retries, and why.
+	NsRetryPolicy string `json:"ns_retry_policy,omitempty"`
 
 	Result    *result        `json:"result,omitempty"`
 	Leftovers map[string]int `json:"leftovers,omitempty"`
@@ -81,6 +83,9 @@ func newMeta(o options, exp, config string, rep int, probeRate float64) *meta {
 	}
 	if o.del {
 		m.DeleteRate = o.deleteRate
+	}
+	if o.mode == "capsule" {
+		m.NsRetryPolicy = nsRetryPolicy
 	}
 	if o.holdEvery > 0 {
 		m.Hold = strconv.Itoa(o.holdEvery) + "," + strconv.FormatFloat(o.holdFor.Seconds(), 'f', -1, 64)

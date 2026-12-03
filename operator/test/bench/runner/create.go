@@ -19,6 +19,11 @@ import (
 	"github.com/thaihoc1310/tenantry/operator/internal/render"
 )
 
+// nsRetryPolicy goes into meta.json of capsule-mode runs.
+const nsRetryPolicy = "only a Namespace create refused with \"" + notOwnedYet + "\" (Capsule's webhook has not seen the new Tenant yet) is retried, " +
+	"with controller-runtime's default backoff (5 ms, doubling, capped at 1 s here): the operator does not wait for the Tenant either, " +
+	"its refused pass is requeued with that backoff; retries are counted in items.csv ns_retries; every other error is recorded and not retried"
+
 // notOwnedYet is Capsule's refusal of a Namespace for a Tenant its webhook
 // has not seen yet.
 const notOwnedYet = "can not assign the desired namespace to a non-owned Tenant"
