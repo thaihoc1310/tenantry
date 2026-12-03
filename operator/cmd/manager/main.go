@@ -33,9 +33,11 @@ func main() {
 	// Outside the cluster (make run-operator): which kubeconfig context.
 	flag.StringVar(&kubeContext, "context", "", "kubeconfig context, when running outside the cluster")
 	var blockedAfter, resync time.Duration
-	// Every object is reconciled again this often, so drift that no watch
-	// reports is restored too (IMPLEMENTATION-PLAN M7, decision 8).
-	flag.DurationVar(&resync, "resync", 5*time.Minute, "how often every object is reconciled again")
+	// Every Workspace is reconciled again this often, so drift that no watch
+	// reports is restored too (IMPLEMENTATION-PLAN M7, decision 8). Only the
+	// controllers' own objects come back: the resyncs of what they watch
+	// besides are filtered out.
+	flag.DurationVar(&resync, "resync", 5*time.Minute, "how often every Workspace is reconciled again")
 	// Metrics over HTTPS; a scraper needs a token allowed to get /metrics
 	// (ClusterRole tenantry-operator-metrics-reader of the chart).
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "address of the HTTPS metrics endpoint, 0 to disable")

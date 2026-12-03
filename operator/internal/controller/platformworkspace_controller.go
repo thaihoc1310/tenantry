@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"fmt"
+	"maps"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -273,20 +274,44 @@ func (r *PlatformWorkspaceReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		}
 		return reqs
 	})
+	// A resync replays every cached object as an update with the same
+	// resourceVersion. Through the watches below it would bring each
+	// Workspace back once per watched kind every --resync (B5: about 9 passes
+	// in 5 minutes, enough to keep one worker busy at 100 Workspaces); they
+	// wake it only on a change, and the Workspace's own resync (For) is its
+	// periodic pass.
+	changed := predicate.ResourceVersionChangedPredicate{}
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&v1.PlatformWorkspace{}).
-		Owns(tenant).
-		Owns(replication).
-		Owns(ipPool).
-		Owns(proxySetting).
-		Owns(&networkingv1.Ingress{}).
-		Watches(&corev1.Service{}, byNamespaceTenant).
+		Owns(tenant, builder.WithPredicates(changed)).
+		Owns(replication, builder.WithPredicates(changed)).
+		Owns(ipPool, builder.WithPredicates(changed)).
+		Owns(proxySetting, builder.WithPredicates(changed)).
+		Owns(&networkingv1.Ingress{}, builder.WithPredicates(changed)).
+		Watches(&corev1.Service{}, byNamespaceTenant, builder.WithPredicates(changed)).
 		Watches(&corev1.Pod{}, byNamespaceTenant, builder.WithPredicates(schedulingChanged)).
-		Watches(quota, byQuotaTenant).
-		Watches(&corev1.Node{}, byNode).
-		Watches(&corev1.Namespace{}, byTenantLabel, builder.WithPredicates(hasTenantLabel)).
+		Watches(quota, byQuotaTenant, builder.WithPredicates(changed)).
+		Watches(&corev1.Node{}, byNode, builder.WithPredicates(nodeChanged)).
+		Watches(&corev1.Namespace{}, byTenantLabel, builder.WithPredicates(hasTenantLabel, changed)).
 		Named("platformworkspace").
 		Complete(r)
+}
+
+// nodeChanged lets through the Node updates a Workspace can see: its labels
+// (pool, Dedicated Organization, membership) and Ready, which compute and the
+// finalizer read, and whether it takes Pods (unschedulable, taints). The
+// kubelet's status reports and resyncs change none of them, and each would
+// otherwise bring back every Shared Workspace of the node's pool.
+var nodeChanged = predicate.Funcs{
+	UpdateFunc: func(e event.UpdateEvent) bool {
+		o, okOld := e.ObjectOld.(*corev1.Node)
+		n, okNew := e.ObjectNew.(*corev1.Node)
+		if !okOld || !okNew {
+			return true
+		}
+		return !maps.Equal(o.Labels, n.Labels) || nodeReady(o) != nodeReady(n) ||
+			o.Spec.Unschedulable != n.Spec.Unschedulable || !equality.Semantic.DeepEqual(o.Spec.Taints, n.Spec.Taints)
+	},
 }
 
 // schedulingChanged lets through only the Pod events that can change a
