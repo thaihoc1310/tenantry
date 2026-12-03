@@ -30,7 +30,8 @@ CONSOLE = f"console-a.{ZONE}"
 CLUSTER = "cluster-a"
 POOL = "shared-general"
 NETWORK_POOL = "onboarding-pod-network"
-SHARED_NODES = ("fdp-k8s-wk2", "fdp-k8s-wk3")
+# wk3 left the lab on 2026-12-03 (its VM was removed): wk2 is the only shared node.
+SHARED_NODES = ("fdp-k8s-wk2",)
 DEMO_ORG = "acme"
 DEMO_USERS = ("alice", "joe", "bob", "mallory")
 

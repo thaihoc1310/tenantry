@@ -11,7 +11,7 @@ Read only. One line per check, PASS or FAIL, and what to do about each FAIL:
   answer over HTTPS with a certificate valid for at least 7 more days;
 - the Platform API is ready, the platform Pods are Running;
 - the outbox and the group sync have nothing old waiting (their metrics);
-- `wk2` and `wk3` are in `shared-general` and dedicated to nobody;
+- `wk2` is in `shared-general` and dedicated to nobody (`wk3` left the lab on 2026-12-03);
 - `onboarding-pod-network` has at least 4 free /24 blocks;
 - no organization `acme` and none of its Workspaces are left;
 - `alice`, `joe`, `bob`, `mallory` exist in Keycloak, enabled, with the demo
@@ -32,7 +32,7 @@ people would do it, and touches nothing but the organization `acme`:
    Workspaces (a delete stuck on a Pod is forced by the Platform Admin), the
    Admin takes its dedicated nodes back, and the owner deletes `acme` once
    its address blocks are out of quarantine (up to 10 minutes);
-3. `wk2` and `wk3` go back into `shared-general`;
+3. `wk2` goes back into `shared-general`;
 4. the onboarding policy goes back to the seed's defaults.
 
 Accounts are never deleted. Without `CONFIRM=acme` it prints the plan and

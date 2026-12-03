@@ -83,7 +83,7 @@ def _():
     return "nothing waiting over 2 min"
 
 
-@check("wk2 and wk3 in shared-general, dedicated to nobody", "admin portal: Clusters → shared-general → add the node; Organizations → take dedicated nodes back (or make demo-reset CONFIRM=acme)")
+@check(f"{' and '.join(n.removeprefix('fdp-k8s-') for n in lab.SHARED_NODES)} in {lab.POOL}, dedicated to nobody", "admin portal: Clusters → shared-general → add the node; Organizations → take dedicated nodes back (or make demo-reset CONFIRM=acme)")
 def _():
     for node in lab.SHARED_NODES:
         labels = lab.kubectl("get", "node", node, "-o", "jsonpath={.metadata.labels}")

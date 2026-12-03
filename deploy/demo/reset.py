@@ -10,7 +10,7 @@ was given. Everything goes through the portal API, as the people would do it:
      nodes back; the owner deletes acme once the Workspaces' address blocks
      are out of quarantine (up to 10 minutes). Its grants, groups,
      memberships, invitations and Routes go with it.
-  3. wk2 and wk3 back in the shared pool shared-general.
+  3. The shared nodes (lab.SHARED_NODES) back in the shared pool shared-general.
   4. The onboarding policy back to the seed's defaults.
 
 Accounts are never deleted: the demo accounts are only left without acme.
@@ -125,7 +125,7 @@ def main():
     else:
         live = lab.sql(f"SELECT node_name FROM cluster_nodes WHERE cluster_id = '{lab.CLUSTER}' AND shared_pool_id = '{lab.POOL}'")
         missing = [n for n in lab.SHARED_NODES if [n] not in live]
-    say(f"put back in {lab.POOL}: {missing or 'none, both are in'}")
+    say(f"put back in {lab.POOL}: {missing or 'none, all are in'}")
     if CONFIRMED and missing:
         body = {"name": pool["name"], "allocationOvercommitRatio": pool["allocationOvercommitRatio"],
                 "systemReserve": pool["systemReserve"], "nodes": sorted(set(pool["nodes"]) | set(missing))}
