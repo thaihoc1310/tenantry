@@ -225,6 +225,7 @@ func (r *runner) leftovers(ctx context.Context) map[string]int {
 			out[name] = -1
 			continue
 		}
+		out[name] = 0
 		for _, u := range list.Items {
 			if strings.HasPrefix(u.GetName(), r.prefix+"-") {
 				out[name]++
