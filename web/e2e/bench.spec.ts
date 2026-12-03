@@ -93,6 +93,8 @@ test('A1: Shared Workspaces one at a time, timed on the runner', async ({ browse
       provisioning: image('tenantry-system', 'tenantry-worker-provisioning'),
       operator: image('tenantry-operator', 'tenantry-operator'),
     },
+    // The operator's load before the run: PlatformWorkspaces already on the cluster.
+    workspaces_at_start: kubectl('get', 'platformworkspaces', '-A', '-o', 'name').split('\n').filter(Boolean).length,
     org: slug,
   }
 
