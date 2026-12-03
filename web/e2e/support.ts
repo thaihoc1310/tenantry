@@ -191,6 +191,19 @@ export async function succeeded(page: Page, opId: string) {
   })
 }
 
+// sharedNode is the node a test takes out of shared-general to dedicate it:
+// the last of the pool's nodes by name (wk2 on the 3-node lab), with its
+// allocatable CPU in cores. The lab's other nodes are system or control plane.
+export async function sharedNode(admin: Page): Promise<{ name: string; cores: number }> {
+  const pools = await api(admin, 'GET', '/admin/clusters/cluster-a/shared-pools')
+  const pool = pools.body.items.find((x: { id: string }) => x.id === 'shared-general')
+  const name: string | undefined = [...(pool?.nodes ?? [])].sort().at(-1)
+  expect(name, 'a node in shared-general').toBeTruthy()
+  const nodes = await api(admin, 'GET', '/admin/clusters/cluster-a/nodes')
+  const cpu: string = nodes.body.items.find((n: { name: string }) => n.name === name).allocatable.cpu
+  return { name: name!, cores: cpu.endsWith('m') ? parseInt(cpu) / 1000 : Number(cpu) }
+}
+
 // workspaceOrganization signs up an owner, has the Platform Admin create an
 // active Organization for them with a grant on cluster-a, and waits for its
 // group admins to reach Keycloak, so it can be bound. maxWorkspaces bounds

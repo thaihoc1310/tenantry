@@ -1,23 +1,33 @@
 // M5's acceptance on the cluster (IMPLEMENTATION-PLAN M5, "Đầu ra kiểm chứng"):
-// a Platform Admin creates an Organization with its owner and grant, takes
-// fdp-k8s-wk3 out of the shared pool on the portal and gives it to the
-// Organization, whose owner then sees the node and its remaining capacity; an
-// ordinary user is refused /admin/*. From M6 each step is an operation the
-// operator carries out on the node's labels. The lab is put back as it was
-// (wk3 in the pool again, dedicated to nobody) even when a step fails.
+// a Platform Admin creates an Organization with its owner and grant, takes a
+// node out of the shared pool on the portal (support.ts sharedNode: wk2 on the
+// 3-node lab) and gives it to the Organization, whose owner then sees the node
+// and its remaining capacity; an ordinary user is refused /admin/*. From M6
+// each step is an operation the operator carries out on the node's labels. The
+// lab is put back as it was (the node in the pool again, dedicated to nobody)
+// even when a step fails.
 import { expect, test, type Page } from '@playwright/test'
-import { adminPassword, api, cleanUp, cleanUpOrganization, cleanupAfterAll, logIn, onCleanup, signUp } from './support'
+import {
+  adminPassword,
+  api,
+  cleanUp,
+  cleanUpOrganization,
+  cleanupAfterAll,
+  logIn,
+  onCleanup,
+  sharedNode,
+  signUp,
+} from './support'
 
 const shots = process.env.E2E_SHOTS
 async function shot(page: Page, name: string) {
   if (shots) await page.screenshot({ path: `${shots}/${name}.png`, fullPage: true })
 }
 
-const node = 'fdp-k8s-wk3'
 const pool = 'shared-general'
 
-// restore puts wk3 back in the shared pool, after taking it from whoever holds it.
-async function restore(admin: Page, orgId: string | undefined) {
+// restore puts node back in the shared pool, after taking it from whoever holds it.
+async function restore(admin: Page, orgId: string | undefined, node: string) {
   if (orgId)
     await api(admin, 'PUT', `/admin/organizations/${orgId}/cluster-grants/cluster-a/dedicated-nodes`, { nodes: [] })
   const pools = await api(admin, 'GET', '/admin/clusters/cluster-a/shared-pools')
@@ -40,11 +50,12 @@ test('an Admin creates an Organization and gives it a dedicated node', async ({ 
   const slug = `e2eacme${Date.now().toString(36).slice(-6)}`
   const admin = await logIn(browser, 'admin', adminPassword(), '/admin/organizations')
   const org: { id?: string } = {} // known once created; the cleanup reads it then
+  const { name: node, cores } = await sharedNode(admin)
 
-  // Registered first, so it runs after wk3 is back: an Organization holding a node is not deleted.
+  // Registered first, so it runs after the node is back: an Organization holding a node is not deleted.
   cleanUpOrganization(browser, () => org.id, slug)
-  onCleanup('wk3 back in the shared pool', async () => {
-    await restore(admin, org.id)
+  onCleanup(`${node} back in the shared pool`, async () => {
+    await restore(admin, org.id, node)
   })
   // Create the Organization, active at once, from the onboarding policy.
   await admin.getByRole('button', { name: 'Create Organization' }).click()
@@ -62,14 +73,14 @@ test('an Admin creates an Organization and gives it a dedicated node', async ({ 
   await expect(admin.getByRole('heading', { name: `E2E Acme ${slug}` })).toBeVisible()
   await expect(admin.getByText('Used now: 1')).toBeVisible() // the owner is its one member
 
-  // Take wk3 out of the shared pool, then give it to the Organization.
+  // Take the node out of the shared pool, then give it to the Organization.
   await admin.goto('/admin/clusters')
   const poolRow = admin.locator('.t-panel', { hasText: 'Shared pools' }).locator('.el-table__row', { hasText: pool })
   await poolRow.getByRole('button', { name: 'Change…' }).click()
   const poolDialog = admin.getByRole('dialog', { name: `Pool ${pool}` })
   await poolDialog.locator('li', { hasText: node }).locator('.el-checkbox').click()
   await expect(poolDialog.getByText(`Pods on ${node} keep running`)).toBeVisible()
-  await shot(admin, 'pool-take-out-wk3')
+  await shot(admin, 'pool-take-out-node')
   await poolDialog.getByRole('button', { name: 'Save pool' }).click()
   await expect(poolRow).not.toContainText(node)
 
@@ -87,10 +98,10 @@ test('an Admin creates an Organization and gives it a dedicated node', async ({ 
   await expect(dedicatedRow).toContainText(`E2E Acme ${slug}`)
   await shot(admin, 'clusters-after')
 
-  // The owner sees the node and what is left on it: 3 CPU less 0.5 reserved.
+  // The owner sees the node and what is left on it: its CPU less the 0.5 core reserved by default.
   await owner.page.goto(`/orgs/${slug}/clusters`)
   const row = owner.page.locator('.el-table__row', { hasText: node })
-  await expect(row).toContainText('2.5 of 2.5')
+  await expect(row).toContainText(`${cores - 0.5} of ${cores - 0.5}`)
   await expect(owner.page.getByRole('heading', { name: 'Shared pool' })).toBeVisible()
   await shot(owner.page, 'org-clusters')
   const options = await api(owner.page, 'GET', `/organizations/${slug}/clusters/cluster-a/compute-options`)
@@ -114,7 +125,7 @@ test('an Admin creates an Organization and gives it a dedicated node', async ({ 
   }
   await cleanUp()
 
-  // The lab is as before: wk3 back in the pool, dedicated to nobody.
+  // The lab is as before: the node back in the pool, dedicated to nobody.
   const pools = await api(admin, 'GET', '/admin/clusters/cluster-a/shared-pools')
   expect(pools.body.items.find((x: { id: string }) => x.id === pool).nodes).toContain(node)
   const nodes = await api(admin, 'GET', '/admin/clusters/cluster-a/nodes')

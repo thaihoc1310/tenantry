@@ -1,9 +1,10 @@
 // M8's acceptance on the cluster (IMPLEMENTATION-PLAN M8, "Đầu ra kiểm chứng"):
-// fdp-k8s-wk3 leaves the shared pool and is given to an Organization
-// (allocatable 3 CPU, reserve 0.5 → 2.5 CPU reservable); Water and Green
-// reserve 1 CPU each, a third Workspace of 1 CPU is refused; their Pods run
-// on wk3 only, and a Pod naming another node does not run. The lab is put
-// back as it was (wk3 in the pool, dedicated to nobody) even when a step fails.
+// a node leaves the shared pool (support.ts sharedNode: wk2 on the 3-node lab)
+// and is given to an Organization (allocatable 3 CPU, reserve 0.5 → 2.5 CPU
+// reservable); Water and Green reserve 1 CPU each, a third Workspace of 1 CPU
+// is refused; their Pods run on that node only, and a Pod naming another node
+// does not run. The lab is put back as it was (the node in the pool, dedicated
+// to nobody) even when a step fails.
 import { expect, test, type Page } from '@playwright/test'
 import {
   api,
@@ -14,12 +15,12 @@ import {
   kubectlIn,
   networkReady,
   onCleanup,
+  sharedNode,
   succeeded,
   until,
   workspaceOrganization,
 } from './support'
 
-const node = 'fdp-k8s-wk3'
 const reserve = { cpu: '500m', memory: '1536Mi', pods: 10 }
 
 async function poolNodes(admin: Page, nodes: (all: string[]) => string[]) {
@@ -62,7 +63,17 @@ test('Dedicated Workspaces share a node without overbooking it', async ({ browse
   const page = owner.page
   const orgId = (await api(page, 'GET', `/organizations/${slug}`)).body.id
   const created: { id: string; slug: string }[] = []
-  onCleanup('the Workspaces, wk3 back in the shared pool', async () => {
+  const { name: node, cores } = await sharedNode(admin)
+  // Room for two Workspaces of 1 CPU and not a third.
+  const reservable = cores - 0.5
+  const left = reservable - 2
+  expect(left >= 0 && left < 1, `${node}: ${reservable} reservable cores`).toBe(true)
+  // Where a Pod of the Organization must not run: another worker (wk1, the system node, on the lab).
+  const other = kubectl('get', 'nodes', '-l', '!node-role.kubernetes.io/control-plane', '-o', 'name')
+    .split('\n')
+    .map((n) => n.replace('node/', ''))
+    .find((n) => n && n !== node)!
+  onCleanup(`the Workspaces, ${node} back in the shared pool`, async () => {
     for (const w of created) await deleteWorkspace(page, w.id, w.slug, `${slug}-${w.slug}`)
     const back = await api(admin, 'PUT', `/admin/organizations/${orgId}/cluster-grants/cluster-a/dedicated-nodes`, {
       nodes: [],
@@ -77,11 +88,11 @@ test('Dedicated Workspaces share a node without overbooking it', async ({ browse
   expect(give.status, JSON.stringify(give.body)).toBe(200)
   await succeeded(admin, give.body.operations[0].id)
   const grantId: string = give.body.items[0].id
-  // The operator labels and taints wk3 for the Organization.
+  // The operator labels and taints the node for the Organization.
   expect(kubectl('get', 'node', node, '-o', 'jsonpath={.metadata.labels.tenantry\\.io/dedicated-org}')).toBe(orgId)
   expect(kubectl('get', 'node', node, '-o', 'jsonpath={.spec.taints[*].key}')).toContain('tenantry.io/dedicated-org')
   // The worker copies the node's state from the inventory.
-  await until('wk3 Ready for the Organization', async () => {
+  await until(`${node} Ready for the Organization`, async () => {
     const r = await api(page, 'GET', '/organizations/' + slug + '/clusters/cluster-a/dedicated-nodes')
     return r.body.items?.[0]?.nodeState === 'Ready' ? true : undefined
   })
@@ -119,20 +130,20 @@ test('Dedicated Workspaces share a node without overbooking it', async ({ browse
   await page.getByRole('button', { name: /Dedicated node/ }).click()
   const card = page.getByRole('button', { name: new RegExp(node) })
   await expect(card).toHaveAttribute('aria-pressed', 'true')
-  await expect(card).toContainText('0.5 of 2.5 cores left')
+  await expect(card).toContainText(`${left} of ${reservable} cores left`)
   await expect(card).toContainText('Also used by')
   await page.getByRole('button', { name: 'Continue' }).click()
   await expect(page.getByText('Same as requests on a dedicated node.').first()).toBeVisible()
   await page.getByRole('button', { name: 'Continue' }).click()
   await expect(
-    page.getByText(`Only 0.5 cores left on node ${node}. (DEDICATED_NODE_INSUFFICIENT_CAPACITY)`),
+    page.getByText(`Only ${left} cores left on node ${node}. (DEDICATED_NODE_INSUFFICIENT_CAPACITY)`),
   ).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Resources' })).toBeVisible()
   await page.screenshot({ path: test.info().outputPath('wizard-dedicated-full.png'), fullPage: true })
   await page.locator('.t-wstep', { hasText: 'Review' }).click()
   await expect(page.getByRole('heading', { name: 'Resources' })).toBeVisible()
 
-  // Water's Pod lands on wk3; one naming wk2 does not run there.
+  // Water's Pod lands on the node; one naming another node does not run there.
   const ns = `${slug}-water-app`
   const asOwner = [
     `--as=oidc:${owner.who.username}`,
@@ -150,9 +161,9 @@ test('Dedicated Workspaces share a node without overbooking it', async ({ browse
   expect(kubectl('-n', ns, 'get', 'pod', 'here', '-o', 'jsonpath={.status.qosClass}')).toBe('Guaranteed')
   let elsewhere = ''
   try {
-    kubectlIn(pod(ns, 'elsewhere', 'fdp-k8s-wk2'), 'apply', '-f', '-', ...asOwner)
+    kubectlIn(pod(ns, 'elsewhere', other), 'apply', '-f', '-', ...asOwner)
     elsewhere = await until(
-      'the Pod on wk2 refused',
+      `the Pod on ${other} refused`,
       async () => {
         const phase = kubectl('-n', ns, 'get', 'pod', 'elsewhere', '-o', 'jsonpath={.status.phase}').trim()
         return phase && phase !== 'Pending' ? phase : undefined
