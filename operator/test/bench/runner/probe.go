@@ -39,11 +39,14 @@ func (r *runner) probe(ctx context.Context, cs kubernetes.Interface, rate float6
 	_, _ = cs.CoreV1().Namespaces().Create(setup, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: probeNamespace}}, metav1.CreateOptions{})
 	_, _ = cs.CoreV1().ConfigMaps(probeNamespace).Create(setup, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "probe-get"}}, metav1.CreateOptions{})
 
+	// Written ConfigMaps are named per run: a run stopped between a create
+	// and its delete leaves one behind.
+	run := strconv.FormatInt(time.Now().Unix(), 36)
 	call := func(op string, cycle int) error {
 		c, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		cms := cs.CoreV1().ConfigMaps(probeNamespace)
-		name := fmt.Sprintf("p%d", cycle)
+		name := fmt.Sprintf("p-%s-%d", run, cycle)
 		var err error
 		switch op {
 		case "get":
