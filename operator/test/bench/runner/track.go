@@ -48,6 +48,7 @@ type item struct {
 	condKey map[string]string
 	// capsule mode
 	tenantReady, quotaReady, gtrReady time.Time
+	nsRetries                         int             // Namespace creates refused for a Tenant Capsule had not seen yet
 	copies                            map[string]bool // "<ns>/<Kind>/<name>"
 	nsLive                            map[string]bool
 	// GlobalTenantResource turning Ready=False from a race

@@ -37,6 +37,7 @@ type meta struct {
 	Network       bool    `json:"network"`
 	NoReplication bool    `json:"no_replication"`
 	Delete        bool    `json:"delete"`
+	DeleteRate    float64 `json:"delete_rate,omitempty"`
 	ProbeRate     float64 `json:"probe_rate"`
 	Prefix        string  `json:"prefix"`
 	Org           string  `json:"org"`
@@ -77,6 +78,9 @@ func newMeta(o options, exp, config string, rep int, probeRate float64) *meta {
 		Network: o.network, NoReplication: o.noReplication, Delete: o.del, ProbeRate: probeRate, Prefix: o.prefix, Org: o.org,
 		TStart: time.Now().UnixMilli(), Args: os.Args, Capsule: json.RawMessage("null"),
 		Versions: map[string]string{}, CapsuleLive: map[string]string{},
+	}
+	if o.del {
+		m.DeleteRate = o.deleteRate
 	}
 	if o.holdEvery > 0 {
 		m.Hold = strconv.Itoa(o.holdEvery) + "," + strconv.FormatFloat(o.holdFor.Seconds(), 'f', -1, 64)

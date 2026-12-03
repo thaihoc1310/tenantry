@@ -69,6 +69,7 @@ type options struct {
 	holdFor       time.Duration
 	timeout       time.Duration
 	del           bool
+	deleteRate    float64
 }
 
 type runner struct {
@@ -111,7 +112,8 @@ func main() {
 	registries := flag.String("allowed-registries", "docker.io,ghcr.io,quay.io,registry.k8s.io", "capsule mode: the operator's --allowed-registries")
 	hold := flag.String("hold", "", "M,S: hold before the first tenant and after every M, until every tenant created is usable, then S seconds more")
 	flag.DurationVar(&o.timeout, "timeout", 2*time.Hour, "give up waiting for tenants (each hold, the end, the deletes) after this")
-	flag.BoolVar(&o.del, "delete", false, "after the last hold, delete every tenant on an open schedule at -rate and time it")
+	flag.BoolVar(&o.del, "delete", false, "after the last hold, delete every tenant on an open schedule and time it")
+	flag.Float64Var(&o.deleteRate, "delete-rate", 0, "deletions per second (default -rate)")
 	probeRate := flag.Float64("probe-rate", 10, "probe calls per second (4 get, 4 list, 2 write in 10); 0: off")
 	out := flag.String("out", "out", "output directory")
 	exp := flag.String("exp", "", "meta.json: experiment, e.g. B1")
@@ -131,6 +133,9 @@ func main() {
 	}
 	if o.noReplication && o.mode != "capsule" {
 		log.Fatal("-no-replication is for capsule mode")
+	}
+	if o.deleteRate <= 0 {
+		o.deleteRate = o.rate
 	}
 	if o.grant == "" {
 		o.grant = "bench-" + o.node

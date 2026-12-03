@@ -19,6 +19,10 @@ import (
 	"github.com/thaihoc1310/tenantry/operator/internal/render"
 )
 
+// notOwnedYet is Capsule's refusal of a Namespace for a Tenant its webhook
+// has not seen yet.
+const notOwnedYet = "can not assign the desired namespace to a non-owned Tenant"
+
 func toUnstructured(ws *v1.PlatformWorkspace) *unstructured.Unstructured {
 	obj, err := runtime.DefaultUnstructuredConverter.ToUnstructured(ws)
 	if err != nil {
@@ -47,10 +51,24 @@ func (r *runner) create(ctx context.Context, it *item) error {
 				return err
 			}
 		}
-		// As the operator: an owner of the Tenant, so Capsule lets it.
+		// As the operator: an owner of the Tenant, so Capsule lets it, once
+		// its webhook has seen the Tenant. The operator does not wait for the
+		// Tenant either: refused, its pass fails and is requeued with
+		// controller-runtime's backoff (5 ms, doubling). The runner retries
+		// that refusal alone the same way and counts the retries.
 		for _, s := range ws.Spec.Namespaces {
-			if _, err := r.dynAsOp.Resource(nsGVR).Create(ctx, render.Namespace(ws, s), metav1.CreateOptions{}); err != nil {
-				return err
+			for backoff := 5 * time.Millisecond; ; backoff = min(2*backoff, time.Second) {
+				_, err := r.dynAsOp.Resource(nsGVR).Create(ctx, render.Namespace(ws, s), metav1.CreateOptions{})
+				if err == nil || !strings.Contains(err.Error(), notOwnedYet) || ctx.Err() != nil {
+					if err != nil {
+						return err
+					}
+					break
+				}
+				r.mu.Lock()
+				it.nsRetries++
+				r.mu.Unlock()
+				sleepCtx(ctx, backoff)
 			}
 		}
 		return nil
@@ -125,14 +143,14 @@ func (r *runner) ensureGrant(ctx context.Context) error {
 	return nil
 }
 
-// deleteAll deletes the tenants on an open schedule at -rate, in creation
+// deleteAll deletes the tenants on an open schedule at -delete-rate, in creation
 // order, and waits until all are gone; false when the wait timed out.
 func (r *runner) deleteAll(ctx context.Context) bool {
-	log.Printf("deleting %d at %.3g/s", len(r.ordered), r.rate)
+	log.Printf("deleting %d at %.3g/s", len(r.ordered), r.deleteRate)
 	t0 := time.Now().Add(2 * time.Second)
 	var wg sync.WaitGroup
 	for j, it := range r.ordered {
-		at := t0.Add(time.Duration(float64(j) / r.rate * float64(time.Second)))
+		at := t0.Add(time.Duration(float64(j) / r.deleteRate * float64(time.Second)))
 		r.mu.Lock()
 		it.delIntended = at
 		r.mu.Unlock()
