@@ -142,8 +142,10 @@ func NamespaceAnnotations(ws *v1.PlatformWorkspace) map[string]string {
 	return a
 }
 
-// anyValue matches every value of a metadata key.
-var anyValue = map[string]any{"values": []any{map[string]any{"exp": ".*"}}}
+// anyValue matches every value of a metadata key: a new map each time, as
+// what is rendered may be written to (the result of an apply is read back
+// into it), and passes run concurrently.
+func anyValue() map[string]any { return map[string]any{"values": []any{map[string]any{"exp": ".*"}}} }
 
 // Tenant is the Capsule Tenant of ws, named like it: sub-reconcilers tenant,
 // compute, rbac and policy write their parts of this one object
@@ -183,9 +185,9 @@ func Tenant(ws *v1.PlatformWorkspace, o Options, revoked bool) *unstructured.Uns
 	// Calico pool annotations would pick another Workspace's addresses
 	// (architecture/05 §5): ipv4pools is a managed value once the Workspace
 	// has a network, refused before; ipv6pools always.
-	deniedPools := map[string]any{"cni.projectcalico.org/ipv6pools": anyValue}
+	deniedPools := map[string]any{"cni.projectcalico.org/ipv6pools": anyValue()}
 	if ws.Spec.Network == nil {
-		deniedPools[AnnotationIPv4Pools] = anyValue
+		deniedPools[AnnotationIPv4Pools] = anyValue()
 	}
 	rules := []any{
 		// Every Namespace of the Tenant, whoever creates it, carries these

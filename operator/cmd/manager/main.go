@@ -34,6 +34,11 @@ func main() {
 	// Outside the cluster (make run-operator): which kubeconfig context.
 	flag.StringVar(&kubeContext, "context", "", "kubeconfig context, when running outside the cluster")
 	var blockedAfter, resync time.Duration
+	var workers, burst int
+	var qps float64
+	flag.IntVar(&workers, "workspace-workers", 4, "Workspaces reconciled at once")
+	flag.Float64Var(&qps, "kube-api-qps", 50, "requests per second to the API server")
+	flag.IntVar(&burst, "kube-api-burst", 100, "burst of requests to the API server above --kube-api-qps")
 	// Every Workspace is reconciled again this often, so drift that no watch
 	// reports is restored too (IMPLEMENTATION-PLAN M7, decision 8). Only the
 	// controllers' own objects come back: the resyncs of what they watch
@@ -77,6 +82,7 @@ func main() {
 	}
 	ipamBlocks := &unstructured.Unstructured{}
 	ipamBlocks.SetGroupVersionKind(render.IPAMBlockGVK)
+	cfg.QPS, cfg.Burst = float32(qps), burst
 	mgr, err := ctrl.NewManager(cfg, ctrl.Options{
 		Scheme: scheme,
 		Metrics: metricsserver.Options{
@@ -116,6 +122,7 @@ func main() {
 		// Live reads: the operator may only get LimitRanges and NetworkPolicies,
 		// and a cached read would start an informer that can never sync.
 		Replicas: &subreconciler.Replicas{Reader: mgr.GetAPIReader()},
+		Workers:  workers,
 	}).SetupWithManager(mgr))
 	must("setting up platformsharedpool", (&controller.PlatformSharedPoolReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr))
 	must("setting up platformnodegrant", (&controller.PlatformNodeGrantReconciler{Client: mgr.GetClient(), APIReader: mgr.GetAPIReader()}).SetupWithManager(mgr))

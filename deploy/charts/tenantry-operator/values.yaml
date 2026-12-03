@@ -21,6 +21,16 @@ metrics:
 # Log level of the operator: debug, info or error.
 logLevel: info
 
+# Workspaces reconciled at once. One pass of a Workspace never overlaps
+# another of the same Workspace.
+workspaceWorkers: 4
+
+# Requests per second to the API server, and the burst above it, for all of
+# the operator's controllers (client-go's own default is 5 and 10).
+kubeAPI:
+  qps: 50
+  burst: 100
+
 # Where the operator runs. Empty: any node. A cluster with a system pool sets
 # its label and taint here.
 nodeSelector: {}

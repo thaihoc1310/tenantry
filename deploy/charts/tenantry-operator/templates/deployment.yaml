@@ -44,6 +44,9 @@ spec:
             - --service-account=system:serviceaccount:{{ .Release.Namespace }}:tenantry-operator
             - --allowed-registries={{ join "," .Values.allowedRegistries }}
             - --zap-log-level={{ .Values.logLevel }}
+            - --workspace-workers={{ .Values.workspaceWorkers }}
+            - --kube-api-qps={{ .Values.kubeAPI.qps }}
+            - --kube-api-burst={{ .Values.kubeAPI.burst }}
             {{- if .Values.metrics.enabled }}
             - --metrics-bind-address=:8443
             {{- end }}
