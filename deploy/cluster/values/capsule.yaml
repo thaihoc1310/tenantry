@@ -23,9 +23,12 @@ manager:
     workers: 4
     clientConnectionQPS: 40
     clientConnectionBurst: 80
+  # About 0.6-0.8 MiB per Workspace (820 MiB peak at N=1000 in the
+  # control-plane benchmark); 512Mi was OOMKilled near N=540. 4Gi held through
+  # two runs to 1000 Workspaces. No CPU limit.
   resources:
-    requests: {cpu: 100m, memory: 128Mi}
-    limits: {memory: 512Mi}
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 4Gi}
 
 nodeSelector: &system
   tenantry.io/compute-pool: system

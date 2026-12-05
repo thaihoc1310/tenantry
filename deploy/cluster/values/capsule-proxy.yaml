@@ -27,6 +27,15 @@ options:
 certManager:
   generateCertificates: false
 
+# The chart sets 200m CPU and 128Mi as both request and limit. Memory grows
+# with the Workspaces (120 MiB at N=1000 in the control-plane benchmark), and
+# the proxy is on every tenant request, where a CPU limit throttles bursts.
+# Request kept, memory limit 1Gi, CPU limit removed (null drops the chart's).
+resources:
+  limits:
+    cpu: null
+    memory: 1Gi
+
 nodeSelector: &system
   tenantry.io/compute-pool: system
 tolerations: &tolerate-system

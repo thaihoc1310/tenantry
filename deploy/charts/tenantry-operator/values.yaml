@@ -36,9 +36,13 @@ kubeAPI:
 nodeSelector: {}
 tolerations: []
 
+# The operator caches every Workspace and its objects: about 0.35 MiB per
+# Workspace at first and 0.5 MiB near 1000 (548 MiB peak at N=1000 in the
+# control-plane benchmark), so the old 256Mi limit was crossed near N=700.
+# 2Gi held through two runs to 1000 Workspaces. No CPU limit.
 resources:
-  requests: { cpu: 50m, memory: 64Mi }
-  limits: { memory: 256Mi }
+  requests: { cpu: 50m, memory: 128Mi }
+  limits: { memory: 2Gi }
 
 # Groups that may change node labels and taints under tenantry.io/ and
 # workspaces.tenantry.io/ besides the operator (ValidatingAdmissionPolicy
