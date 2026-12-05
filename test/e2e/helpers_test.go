@@ -143,7 +143,7 @@ func raiseGrant(t *testing.T, adm *session, orgID string) {
 }
 
 func without(s []string, x string) []string {
-	var out []string
+	out := []string{} // never nil: the API refuses "nodes": null
 	for _, v := range s {
 		if v != x {
 			out = append(out, v)
