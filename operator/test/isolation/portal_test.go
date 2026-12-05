@@ -326,7 +326,9 @@ func mailpitURL(t *testing.T) string {
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("port-forward to Mailpit: %v", err)
 	}
-	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	// The forward ends with the test that opened it, so the next test opens
+	// its own: a URL kept past it pointed at a closed port.
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait(); mailpitOnce.url = "" })
 	line, err := bufio.NewReader(out).ReadString('\n')
 	m := forwardedPort.FindStringSubmatch(line)
 	if err != nil || m == nil {
