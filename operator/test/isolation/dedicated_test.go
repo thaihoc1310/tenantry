@@ -4,6 +4,7 @@ package isolation
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,14 +17,28 @@ import (
 	v1 "github.com/thaihoc1310/tenantry/operator/api/v1alpha1"
 )
 
-const dedicatedNode = "fdp-k8s-wk3"
-
 type sharedPool struct {
 	ID                        string         `json:"id"`
 	Name                      string         `json:"name"`
 	AllocationOvercommitRatio any            `json:"allocationOvercommitRatio"`
 	SystemReserve             map[string]any `json:"systemReserve"`
 	Nodes                     []string       `json:"nodes"`
+}
+
+// poolNodes are the nodes of shared-general, by the admin API.
+func poolNodes(t *testing.T, admin *portal) []string {
+	t.Helper()
+	var pools struct {
+		Items []sharedPool `json:"items"`
+	}
+	admin.api(t, http.MethodGet, "/admin/clusters/cluster-a/shared-pools", nil, &pools)
+	for _, p := range pools.Items {
+		if p.ID == "shared-general" {
+			return p.Nodes
+		}
+	}
+	t.Fatal("no shared pool shared-general")
+	return nil
 }
 
 // setPoolNodes gives shared-general these nodes, through the admin API.
@@ -58,11 +73,30 @@ func setPoolNodes(t *testing.T, admin *portal, nodes func([]string) []string) {
 }
 
 // The Dedicated cases of the isolation suite (PRODUCT-PLAN §24.4), set up
-// through the portal as a Platform Admin and an owner would: wk3 leaves the
-// shared pool and goes to a throwaway Organization, which makes a Dedicated
-// Workspace on it. Everything goes back at the end, wk3 to the pool.
+// through the portal as a Platform Admin and an owner would: the last node
+// of shared-general by name (wk2 on the 3-node lab, as web/e2e's sharedNode)
+// leaves the pool and goes to a throwaway Organization, which makes a
+// Dedicated Workspace on it. Everything goes back at the end, the node to the
+// pool. The node a tenant Pod must not reach is another node of the pool, or
+// a system node when the pool had one node.
 func TestIsolationDedicated(t *testing.T) {
 	adm := adminPortal(t)
+	shared := slices.Sorted(slices.Values(poolNodes(t, adm)))
+	if len(shared) == 0 {
+		t.Fatal("shared-general has no node to dedicate")
+	}
+	dedicatedNode := shared[len(shared)-1]
+	otherNode := ""
+	if len(shared) > 1 {
+		otherNode = shared[0]
+	} else {
+		var system corev1.NodeList
+		if err := admin.List(ctx, &system, client.MatchingLabels{v1.LabelComputePool: "system"}); err != nil || len(system.Items) == 0 {
+			t.Fatalf("no system node to stand for another node: %v", err)
+		}
+		otherNode = system.Items[0].Name
+	}
+	t.Logf("dedicating %s; the other node is %s", dedicatedNode, otherNode)
 	owner := signUp(t)
 	t.Cleanup(func() {
 		var users struct {
@@ -194,9 +228,9 @@ func TestIsolationDedicated(t *testing.T) {
 			t.Errorf("the Dedicated Pod runs on %s", here.Spec.NodeName)
 		}
 		t.Logf("scheduled on %s, QoS %s", here.Spec.NodeName, here.Status.QOSClass)
-		refused(t, "Pod naming another node", tenantOwner.Create(ctx, guaranteed("there", func(p *corev1.Pod) { p.Spec.NodeName = "fdp-k8s-wk2" }), client.DryRunAll))
+		refused(t, "Pod naming another node", tenantOwner.Create(ctx, guaranteed("there", func(p *corev1.Pod) { p.Spec.NodeName = otherNode }), client.DryRunAll))
 		elsewhere := guaranteed("elsewhere", func(p *corev1.Pod) {
-			p.Spec.NodeSelector = map[string]string{"kubernetes.io/hostname": "fdp-k8s-wk2"}
+			p.Spec.NodeSelector = map[string]string{"kubernetes.io/hostname": otherNode}
 		})
 		if err := tenantOwner.Create(ctx, elsewhere); err != nil {
 			t.Logf("refused as wanted: Pod selecting another node: %s", firstLine(err.Error()))
@@ -204,9 +238,9 @@ func TestIsolationDedicated(t *testing.T) {
 			time.Sleep(15 * time.Second)
 			_ = admin.Get(ctx, client.ObjectKeyFromObject(elsewhere), elsewhere)
 			if elsewhere.Spec.NodeName != "" {
-				t.Errorf("a Pod selecting wk2 runs on %s", elsewhere.Spec.NodeName)
+				t.Errorf("a Pod selecting %s runs on %s", otherNode, elsewhere.Spec.NodeName)
 			} else {
-				t.Logf("Pod selecting wk2 stays Pending: the Namespace's node selector keeps it on %s", dedicatedNode)
+				t.Logf("Pod selecting %s stays Pending: the Namespace's node selector keeps it on %s", otherNode, dedicatedNode)
 			}
 		}
 	})
@@ -225,7 +259,19 @@ func TestIsolationDedicated(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = admin.Delete(ctx, other); waitFor(t, "delete", 3*time.Minute, gone(other.Name)) })
-		waitFor(t, "Ready", 3*time.Minute, ready(other.Name))
+		if len(shared) > 1 {
+			waitFor(t, "Ready", 3*time.Minute, ready(other.Name))
+		} else {
+			// The pool lent its only node, so the Workspace cannot be Ready
+			// (no node for ComputeReady). The refusals below need only its
+			// Namespace with the node selector: without it a refusal would
+			// prove nothing.
+			waitFor(t, "the Namespace with its node selector", 3*time.Minute, func() (bool, error) {
+				ns := &corev1.Namespace{}
+				err := admin.Get(ctx, client.ObjectKey{Name: "optest-iso-shared-web"}, ns)
+				return err == nil && ns.Annotations["scheduler.alpha.kubernetes.io/node-selector"] != "", err
+			})
+		}
 		stranger := tenant(t, "01isoshared")
 		refused(t, "Pod tolerating the Organization's taint", stranger.Create(ctx, pod("optest-iso-shared-web", "intruder", func(p *corev1.Pod) {
 			p.Spec.Tolerations = []corev1.Toleration{{Key: v1.LabelDedicatedOrg, Operator: corev1.TolerationOpExists}}
