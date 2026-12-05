@@ -311,7 +311,7 @@ func tenantAs(t *testing.T, user string, groups ...string) client.Client {
 }
 
 func without(s []string, x string) []string {
-	var out []string
+	out := []string{} // never nil: the API refuses "nodes": null
 	for _, v := range s {
 		if v != x {
 			out = append(out, v)
