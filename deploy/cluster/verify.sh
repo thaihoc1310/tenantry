@@ -340,12 +340,16 @@ kube_proxy_by_interface() {
   fi
 }
 # service_path: a Pod from a pool outside clusterCIDR calls a Service whose
-# backend runs on the other shared node and is seen with its own address.
+# backend runs on another node and is seen with its own address. The client
+# runs on a shared node, where tenant Pods run; the server on the second
+# shared node, or, with one shared node (the lab since wk3 left), on the first
+# system node: the Pods name their node, so its taint does not keep them off.
 # The Namespace goes before the pool, which Calico frees once its Pods are gone.
 service_path() {
   local server client manifest ns=cluster-verify-service-path out phase ok=0
-  read -r server client _ <<<"${SHARED_NODES}"
-  [[ -n "${client}" ]] || { echo "needs two SHARED_NODES"; return 1; }
+  read -r client server _ <<<"${SHARED_NODES}"
+  [[ -n "${server}" ]] || read -r server _ <<<"${SYSTEM_NODES}"
+  [[ -n "${client}" && -n "${server}" && "${server}" != "${client}" ]] || { echo "needs a shared node and another node"; return 1; }
   manifest="$(mktemp)" || return 1
   sed -e "s/__SERVER_NODE__/${server}/" -e "s/__CLIENT_NODE__/${client}/" \
     "${CLUSTER_DIR}/manifests/verify-service-path.yaml" >"${manifest}"
