@@ -555,7 +555,15 @@ export async function openConsole(page: Page, wsId: string) {
   const signIn = consolePage.getByRole('button', { name: /^sign in$/i })
   await signIn.waitFor({ timeout: 30_000 })
   await signIn.click()
-  await consolePage.waitForURL((u) => u.host === new URL(link.body.url).host, { timeout: 60_000 })
+  // Sign In runs in a popup and the page stays on Headlamp's host, so wait
+  // until Headlamp shows someone signed in: navigating earlier cuts the
+  // popup's hand-off off and Headlamp loads signed out. Not signed in after
+  // 60 s is left to the caller's next check (access.spec reports the console's
+  // cookies when that happens).
+  await consolePage
+    .getByRole('button', { name: 'Account of current user' })
+    .waitFor({ timeout: 60_000 })
+    .catch(() => {})
   return consolePage
 }
 
