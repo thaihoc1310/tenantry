@@ -1,0 +1,5 @@
+{
+  "responses": {
+    "200": { "url": "https://console-a.tenantry.site/c/cluster-a/namespaces/acme-solar-frontend" }
+  }
+}

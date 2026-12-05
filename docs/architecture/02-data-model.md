@@ -71,6 +71,8 @@ erDiagram
     text status "Active | Disabled"
     text sync_status "Synced | Pending | Error, từ M5"
     timestamptz next_sync_at "từ M5"
+    int sync_attempts "từ M5"
+    text last_error "từ M5"
   }
   sessions {
     bytea id_hash PK "sha256 của cookie"
@@ -161,7 +163,7 @@ erDiagram
 | Invariant | Enforce bằng |
 |---|---|
 | Một account ↔ một identity Keycloak | `UNIQUE (issuer, subject)` |
-| Slug Organization unique, yêu cầu bị từ chối nhả slug | `UNIQUE (slug) WHERE status <> 'Rejected'` |
+| Slug Organization unique; yêu cầu bị từ chối và Organization đã xóa nhả slug (xóa chỉ được khi không còn row Workspace nào, kể cả Workspace chờ quarantine, nên `<org>-<ws>` cũ không còn chỗ dùng; group và mọi id dùng ULID, audit giữ `org_id`) | `UNIQUE (slug) WHERE status NOT IN ('Rejected', 'Deleted')` (migration 0015) |
 | Slug Organization không có `-` (`^[a-z][a-z0-9]*$`, 3–20 ký tự), nên `<org>-<ws>` là duy nhất theo cấu tạo và tiền tố `<org>-` của hai Organization không bao giờ lồng nhau | `CHECK` trên cột; từ cấm kiểm trong Go |
 | Mỗi user tối đa một yêu cầu `Pending` | `UNIQUE (owner_user_id) WHERE status = 'Pending'` |
 | Đúng một OrgOwner mỗi Organization | `organizations.owner_user_id NOT NULL` (ít nhất một) + `UNIQUE (org_id) ON organization_members WHERE role = 'OrgOwner'` (nhiều nhất một) |
@@ -234,7 +236,9 @@ erDiagram
     text cluster_id FK
     text name
     numeric allocation_overcommit_ratio
-    jsonb system_reserve "cho mỗi node: milliCPU, byte, pod"
+    bigint system_reserve_cpu_milli "cho mỗi node"
+    bigint system_reserve_memory_bytes
+    int system_reserve_pods
     jsonb capacity_snapshot "chép từ PlatformSharedPool"
   }
   cluster_grant_shared_pools {
@@ -314,6 +318,7 @@ erDiagram
 
 - `capacity_snapshot` của shared pool và `allocatable_*` của dedicated node là **dữ liệu chép từ Kubernetes**. Controller báo qua status của CR phụ (`PlatformNodeGrant` cho dedicated node, `PlatformSharedPool` cho shared pool, `PlatformNodeInventory` cho danh sách node trong `cluster_nodes`), worker chép về DB — worker không đọc Node trực tiếp. Chênh lệch với reservation → `Overcommitted`.
 - `onboarding_policies.entitlement_template` và `grant_template` là JSON điền sẵn vào form duyệt; entitlement và grant đã cấp là snapshot, đổi policy sau đó không ảnh hưởng [5.1][5.2.1].
+- Như M5 đã làm: `system_reserve` của shared pool là ba cột số (`CHECK ≥ 0`) như `dedicated_node_grants`, không phải jsonb, để `SUM` dưới lock không phải parse; `cluster_nodes` có FK ghép `(shared_pool_id, cluster_id)` nên pool phải cùng Cluster, và `CHECK` chỉ node `Worker` mới vào pool; `dedicated_node_grants` **không** có FK tới `organization_cluster_grants`, vì row đã thu hồi sống lâu hơn grant để làm lịch sử cho reservation (service kiểm grant khi cấp node; xóa grant khi còn node chưa thu hồi trả `409 CONFLICT` kèm `details.dedicatedNodes`). Grant là upsert theo `(org_id, cluster_id)`; grant mới là default chỉ khi là grant đầu tiên của Organization.
 - `id` của `clusters`, `shared_compute_pools` và `network_pools` là tên do Platform Admin đặt (`cluster-a`, `shared-general`, `onboarding-pod-network`), không phải ULID. Chúng thành giá trị label và tên object trên Kubernetes nên phải là DNS label (CHECK trong schema). Hệ quả: tên pool là duy nhất trên toàn platform, không phải trong từng Cluster; Cluster thứ hai phải đặt tên pool khác. `system` bị cấm làm id của shared pool vì đó là giá trị label `tenantry.io/compute-pool` của system pool (service từ chối khi tạo).
 - Grant phải có ít nhất một row `cluster_grant_network_pools` (service kiểm khi duyệt và khi sửa grant); `cluster_grant_shared_pools` được để trống.
 - `shared_compute_pools` không có cột trạng thái và không có node selector: node của pool là các row `cluster_nodes` có `shared_pool_id` trỏ về pool, label do operator gắn theo `PlatformSharedPool.spec.nodes`. `system_reserve` là lượng giữ cho hệ thống **trên mỗi node** của pool; công thức reservable ở `05-network-and-scheduling.md` mục 4.
@@ -342,7 +347,12 @@ erDiagram
     int namespace_quota
     text compute_mode "Shared|Dedicated"
     text shared_pool_id FK "nullable, chỉ Shared"
-    bigint desired_generation
+    bigint desired_generation "= annotation tenantry.io/spec-version của CR"
+    boolean cordoned "desired, M7"
+    jsonb usage_snapshot "M7, worker chép từ status.usage"
+    int unschedulable_pods "worker chép từ status.scheduling, 0 khi nil"
+    text unschedulable_message
+    timestamptz unschedulable_since "nullable"
     bigint observed_generation
     jsonb conditions
     timestamptz deleted_at
@@ -381,6 +391,7 @@ erDiagram
     text source "portal|kubectl"
     text state
     jsonb usage_snapshot
+    int unschedulable_pods "từ status.namespaces[].unschedulablePods"
   }
   workspace_routes {
     text id PK "rte-…"
@@ -467,7 +478,7 @@ Transaction nào bỏ qua một bậc thì vẫn giữ thứ tự các bậc cò
 **Ghi chú**
 
 - **Xóa hẳn row Workspace.** Khi allocation sang `Released` (vòng `housekeeping`), cùng transaction đó xóa hẳn row `workspaces`; allocation, NodeReservation, binding, Namespace và Route của nó bị xóa theo bằng `ON DELETE CASCADE`. Lịch sử nằm ở `audit_events` (xóa là xóa thật, mục 2). Workspace tạo ở M6–M8 không có `network_allocations` (chưa có IPAM): delete bỏ qua quarantine, row bị xóa ngay khi sang `Deleted` và `k8s_name` dùng lại được ngay.
-- Mỗi FK ghép cần `UNIQUE` trên đúng bộ cột ở bảng đích: `UNIQUE (id, org_id, cluster_id)` trên `organization_cluster_grants`, `workspaces`, `dedicated_node_grants`; `UNIQUE (id, org_id)` trên `workspaces`, `groups`.
+- Mỗi FK ghép cần `UNIQUE` trên đúng bộ cột ở bảng đích: `UNIQUE (id, org_id, cluster_id)` trên `organization_cluster_grants`, `workspaces`, `dedicated_node_grants`; `UNIQUE (id, org_id)` trên `workspaces`, `groups`; `UNIQUE (id, cluster_id)` trên `workspaces` cho FK `(workspace_id, cluster_id)` của `workspace_namespaces`.
 - "CIDR còn trống" không phải một state: đó là mọi khoảng trong pool không bị row `network_allocations` nào chưa `Released` phủ lên.
 - "Reservation vẫn giữ khi provisioning `Failed`" thể hiện bằng việc row `workspaces` còn tồn tại ở state `Failed` và vẫn nằm trong `SUM`. Chỉ row `Deleted` mới bị loại khỏi `SUM`; mọi query tính tổng phải viết rõ điều kiện này. Vòng đời NodeReservation: `04-state-machines.md` mục 3.
 - Exclusion constraint là **lớp bảo vệ cuối**; IPAM vẫn tự tính subnet trống dưới lock của `network_pools`. Khi constraint bắn (SQLSTATE `23P01`), API trả `CIDR_OVERLAP`, không phải 500.

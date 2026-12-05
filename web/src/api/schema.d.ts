@@ -74,7 +74,14 @@ export interface paths {
         get: operations["getOrganization"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete the organization (OrgOwner)
+         * @description Only with no Workspace left (deleting one finishes when its cluster
+         *     is clean) and no dedicated node (a Platform Admin takes them back).
+         *     Its grants go, open invitations and transfers end, and its groups
+         *     leave Keycloak; it is 404 everywhere after (04-state-machines §11).
+         */
+        delete: operations["deleteOrganization"];
         options?: never;
         head?: never;
         /**
@@ -135,6 +142,178 @@ export interface paths {
          *     as `getEntitlement`.
          */
         get: operations["getUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/organizations/{orgId}/clusters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Organization id (`org-<ulid>`, 30 characters) or slug (at most 20
+                 *     characters), so the two can never be confused.
+                 */
+                orgId: components["parameters"]["orgId"];
+            };
+            cookie?: never;
+        };
+        /** The clusters the organization is granted, the default first (OrgOwner or OrgAdmin) */
+        get: operations["listOrgClusters"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/organizations/{orgId}/clusters/{clusterId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Organization id (`org-<ulid>`, 30 characters) or slug (at most 20
+                 *     characters), so the two can never be confused.
+                 */
+                orgId: components["parameters"]["orgId"];
+                clusterId: components["parameters"]["clusterId"];
+            };
+            cookie?: never;
+        };
+        /** One cluster the organization is granted (OrgOwner or OrgAdmin) */
+        get: operations["getOrgCluster"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/organizations/{orgId}/clusters/{clusterId}/compute-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Organization id (`org-<ulid>`, 30 characters) or slug (at most 20
+                 *     characters), so the two can never be confused.
+                 */
+                orgId: components["parameters"]["orgId"];
+                clusterId: components["parameters"]["clusterId"];
+            };
+            cookie?: never;
+        };
+        /** Which compute modes the organization can use on a cluster, and why not (OrgOwner or OrgAdmin) */
+        get: operations["getComputeOptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/organizations/{orgId}/clusters/{clusterId}/shared-pools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Organization id (`org-<ulid>`, 30 characters) or slug (at most 20
+                 *     characters), so the two can never be confused.
+                 */
+                orgId: components["parameters"]["orgId"];
+                clusterId: components["parameters"]["clusterId"];
+            };
+            cookie?: never;
+        };
+        /** The shared pools of the organization's grant on a cluster, as a summary (OrgOwner or OrgAdmin) */
+        get: operations["listOrgSharedPools"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/organizations/{orgId}/clusters/{clusterId}/dedicated-nodes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Organization id (`org-<ulid>`, 30 characters) or slug (at most 20
+                 *     characters), so the two can never be confused.
+                 */
+                orgId: components["parameters"]["orgId"];
+                clusterId: components["parameters"]["clusterId"];
+            };
+            cookie?: never;
+        };
+        /** The nodes dedicated to the organization on a cluster, with their capacity (OrgOwner or OrgAdmin) */
+        get: operations["listOrgDedicatedNodes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/organizations/{orgId}/clusters/{clusterId}/network-pools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Organization id (`org-<ulid>`, 30 characters) or slug (at most 20
+                 *     characters), so the two can never be confused.
+                 */
+                orgId: components["parameters"]["orgId"];
+                clusterId: components["parameters"]["clusterId"];
+            };
+            cookie?: never;
+        };
+        /** The network pools of the organization's grant on a cluster (OrgOwner or OrgAdmin) */
+        get: operations["listOrgNetworkPools"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/organizations/{orgId}/network-pools/{poolId}/availability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Organization id (`org-<ulid>`, 30 characters) or slug (at most 20
+                 *     characters), so the two can never be confused.
+                 */
+                orgId: components["parameters"]["orgId"];
+                poolId: components["parameters"]["poolId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * What is left in a network pool of the organization's grants, and its own blocks (OrgOwner or OrgAdmin)
+         * @description Free blocks are counted at each allowed prefix length; the blocks of
+         *     other organizations are never shown, only that they are taken
+         *     (architecture/04 §4).
+         */
+        get: operations["getNetworkPoolAvailability"];
         put?: never;
         post?: never;
         delete?: never;
@@ -508,6 +687,429 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/organizations/{orgId}/workspaces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Organization id (`org-<ulid>`, 30 characters) or slug (at most 20
+                 *     characters), so the two can never be confused.
+                 */
+                orgId: components["parameters"]["orgId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Workspaces of the organization, oldest first
+         * @description The OrgOwner and OrgAdmins see every Workspace; an OrgMember only
+         *     those a group of theirs is bound to (architecture/06 §8). Not paged:
+         *     at most `maxWorkspacesTotal`. Deleted Workspaces are not listed.
+         */
+        get: operations["listWorkspaces"];
+        put?: never;
+        /**
+         * Create a Workspace (OrgOwner or OrgAdmin)
+         * @description Answers 202 with the Workspace in Provisioning and the
+         *     `workspace.create` operation to follow (PRODUCT-PLAN §17.1). Checked
+         *     in this order: a non-member gets 404, an OrgMember 403, an
+         *     organization not approved 409 `ORG_NOT_ACTIVE`. Only Shared
+         *     Workspaces until Dedicated compute comes (M8).
+         */
+        post: operations["createWorkspace"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/organizations/{orgId}/workspaces:validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Organization id (`org-<ulid>`, 30 characters) or slug (at most 20
+                 *     characters), so the two can never be confused.
+                 */
+                orgId: components["parameters"]["orgId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check a Workspace before creating it (OrgOwner or OrgAdmin)
+         * @description Runs the create to its end, with its locks and checks, then undoes
+         *     it: the same errors as `POST .../workspaces`, nothing written. The
+         *     wizard calls it when leaving each step (IMPLEMENTATION-PLAN §6.4).
+         */
+        post: operations["validateWorkspace"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/organizations/{orgId}/audit-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Organization id (`org-<ulid>`, 30 characters) or slug (at most 20
+                 *     characters), so the two can never be confused.
+                 */
+                orgId: components["parameters"]["orgId"];
+            };
+            cookie?: never;
+        };
+        /** The organization's audit trail, newest first (OrgOwner or OrgAdmin) */
+        get: operations["listAuditEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workspaces/{workspaceId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Workspace detail
+         * @description The OrgOwner and OrgAdmins, and members of a group bound to it. Anyone
+         *     else gets 404, a Platform Admin included (architecture/06 §8).
+         */
+        get: operations["getWorkspace"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a Workspace with its Namespaces, workloads and volumes (OrgOwner, OrgAdmin or Platform Admin)
+         * @description A Platform Admin may delete any Workspace, for an organization whose
+         *     owner cannot (gone, or a test fixture); the audit records the admin.
+         *     `confirmName` must be the Workspace's slug. From Ready, Cordoned,
+         *     Degraded or Failed, with no operation under way. The Workspace is
+         *     Deleting and keeps its share of the grant until the cluster is
+         *     clean, then it is gone (PRODUCT-PLAN §17.4). A delete stuck on a
+         *     finalizer is Blocked: retry, or a Platform Admin forces it.
+         */
+        delete: operations["deleteWorkspace"];
+        options?: never;
+        head?: never;
+        /**
+         * Change a Workspace's display name, quota or namespaceQuota (OrgOwner or OrgAdmin)
+         * @description `resources` replaces the whole quota. A larger quota takes its share
+         *     of the grant (`CLUSTER_GRANT_QUOTA_EXCEEDED`) and needs the cluster
+         *     Ready; a smaller one goes neither below what the Pods use nor below
+         *     the Namespaces the Workspace has (`WORKSPACE_QUOTA_BELOW_USAGE`).
+         *     Answers 200 when nothing changes, otherwise 202 with the
+         *     `workspace.update` operation (PRODUCT-PLAN §17.2).
+         */
+        patch: operations["patchWorkspace"];
+        trace?: never;
+    };
+    "/workspaces/{workspaceId}:cordon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Freeze a Workspace (OrgOwner or OrgAdmin)
+         * @description Tenants can change nothing in it; what runs keeps running
+         *     (PRODUCT-PLAN §17.3). From Ready or Degraded; the Workspace is
+         *     Cordoned once the `workspace.cordon` operation succeeds.
+         */
+        post: operations["cordonWorkspace"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workspaces/{workspaceId}:uncordon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Unfreeze a Cordoned Workspace (OrgOwner or OrgAdmin)
+         * @description The Workspace is Ready (or Degraded) again once the
+         *     `workspace.uncordon` operation succeeds.
+         */
+        post: operations["uncordonWorkspace"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workspaces/{workspaceId}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * What the Workspace's Pods use of its quota, in all and per Namespace (anyone who sees it)
+         * @description As the controller last reported it, from the ResourceQuota of each
+         *     Namespace; empty until it has.
+         */
+        get: operations["getWorkspaceUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workspaces/{workspaceId}/operations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        /** The Workspace's operations, newest first (anyone who sees it) */
+        get: operations["listWorkspaceOperations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workspaces/{workspaceId}/routes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        /** Routes of the Workspace (anyone who sees the Workspace) */
+        get: operations["listWorkspaceRoutes"];
+        put?: never;
+        /**
+         * Publish a Service of the Workspace on the apps domain (OrgOwner, OrgAdmin, or a member of a group holding TenantOwner)
+         * @description The hostname is `<name>-<k8sName>.<apps domain>`, put together here
+         *     (PRODUCT-PLAN §7.6): its first label must fit 63 characters. The
+         *     controller builds the Ingress with the platform's wildcard
+         *     certificate; nothing of TLS lands in the Namespace. Answers 202 with
+         *     the `route.create` operation. A Route only says the Ingress exists:
+         *     a Service without Pods answers 503.
+         */
+        post: operations["createWorkspaceRoute"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workspaces/{workspaceId}/routes/{routeId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                routeId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Take a Route down (OrgOwner, OrgAdmin, or a member of a group holding TenantOwner)
+         * @description Answers 202 with the `route.delete` operation; the hostname is free once the Ingress is gone.
+         */
+        delete: operations["deleteWorkspaceRoute"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workspaces/{workspaceId}/kubeconfig": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * A kubeconfig for the Workspace's cluster (anyone who sees the Workspace)
+         * @description No credential in it (PRODUCT-PLAN §11.2): the server is the cluster's
+         *     Capsule Proxy, and kubectl gets a token from Keycloak through
+         *     kubelogin (`kubectl oidc-login`, client `kubectl`) with the user's own
+         *     login. Removing someone from a group needs nothing done to the file
+         *     (§9.3). The context is named after the Workspace (`k8sName`) and
+         *     starts in its first Namespace. Each download is audited.
+         */
+        get: operations["getWorkspaceKubeconfig"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workspaces/{workspaceId}/console-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The web console (Headlamp) of the Workspace's cluster (anyone who sees the Workspace)
+         * @description Headlamp signs in with the same Keycloak session as the portal and
+         *     sees what the user's groups may see (PRODUCT-PLAN §12). 409
+         *     `CLUSTER_NOT_READY` while the cluster is Unavailable.
+         */
+        get: operations["getWorkspaceConsoleLink"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workspaces/{workspaceId}/bindings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        /** Groups bound to the Workspace and their role (anyone who sees the Workspace) */
+        get: operations["listWorkspaceBindings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workspaces/{workspaceId}/bindings/{groupId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                groupId: components["parameters"]["groupId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Give a group of the organization a role in the Workspace (OrgOwner or OrgAdmin)
+         * @description Answers 200 when the group already holds that role; otherwise 202
+         *     with the `workspace.update` operation that reaches the cluster. The
+         *     members get or lose `tenantry:tenant-users` and the role with their
+         *     next token.
+         */
+        put: operations["putWorkspaceBinding"];
+        post?: never;
+        /**
+         * Take a group's role in the Workspace away (OrgOwner or OrgAdmin)
+         * @description Answers 204 when the group holds no role; otherwise 202 with the
+         *     `workspace.update` operation.
+         */
+        delete: operations["deleteWorkspaceBinding"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workspaces/{workspaceId}/namespaces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Namespaces of the Workspace, however created (anyone who sees the Workspace)
+         * @description `source` tells a Namespace asked for on the portal from one created
+         *     with kubectl or Headlamp; both count against `namespaceQuota`.
+         */
+        get: operations["listWorkspaceNamespaces"];
+        put?: never;
+        /**
+         * Create a Namespace (OrgOwner, OrgAdmin, or a member of a group holding TenantOwner)
+         * @description The body names the suffix; the Namespace is `<org>-<workspace>-<name>`.
+         *     Answers 202 with the `namespace.create` operation; Developers and
+         *     Viewers get 403.
+         */
+        post: operations["createWorkspaceNamespace"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workspaces/{workspaceId}/namespaces/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                /** @description The full name, e.g. `acme-solar-frontend` */
+                name: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a Namespace with everything in it (OrgOwner, OrgAdmin, or a member of a group holding TenantOwner)
+         * @description Also a Namespace created with kubectl. Answers 202 with the `namespace.delete` operation.
+         */
+        delete: operations["deleteWorkspaceNamespace"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/operations/{operationId}": {
         parameters: {
             query?: never;
@@ -552,6 +1154,56 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/operations/{operationId}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                operationId: components["parameters"]["operationId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Follow an operation as server-sent events (who may read it)
+         * @description Each event is `operation`, its data the same JSON as `GET
+         *     /operations/{operationId}`: one at once, one at every change. The
+         *     stream ends after Succeeded, Failed or Blocked, and after 10
+         *     minutes; a comment line every 15 s keeps proxies from closing it.
+         *     Polling `GET /operations/{operationId}` every 2 s does the same.
+         */
+        get: operations["getOperationEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/operations/{operationId}:force": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                operationId: components["parameters"]["operationId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Force a Blocked Workspace delete past what holds it (Platform Admin)
+         * @description The finalizer stops waiting for the Namespaces and deletes the
+         *     Tenant; objects still held (volumes) are left for the Admin to
+         *     clean up. Always audited (PRODUCT-PLAN §16.5).
+         */
+        post: operations["forceOperation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/organizations": {
         parameters: {
             query?: never;
@@ -567,6 +1219,473 @@ export interface paths {
          *     an active policy it is absent and the Admin fills the form in.
          */
         get: operations["adminListOrganizations"];
+        put?: never;
+        /**
+         * Create an Active organization for a customer, with its owner, entitlement and default cluster grant (Platform Admin)
+         * @description One transaction, like an approval (architecture/03-flows.md §2a): the
+         *     organization is Active at once, the owner is its OrgOwner and joins
+         *     `admins`, and the default groups reach Keycloak asynchronously. The
+         *     owner must have logged in to the portal at least once (422
+         *     `OWNER_USER_NOT_FOUND`): there is no invitation to become owner, since
+         *     an organization is never without its one OrgOwner.
+         */
+        post: operations["createAdminOrganization"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/organizations/{orgId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Organization id (`org-<ulid>`). Not a slug, which a Rejected and a Pending request may share. */
+                orgId: components["parameters"]["adminOrgId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * One organization with its entitlement, cluster grants and usage (Platform Admin)
+         * @description `usage` gives the same numbers as `GET /organizations/{orgId}/usage`.
+         *     A Pending or Rejected request has no entitlement, grants or usage yet.
+         */
+        get: operations["getAdminOrganization"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete an empty organization (Platform Admin)
+         * @description The owner's delete (`DELETE /organizations/{orgId}`), done by a
+         *     Platform Admin for an organization whose owner cannot: the same
+         *     checks (no Workspace left, none in address quarantine, no dedicated
+         *     node) and the same effects (grants go, invitations and transfers
+         *     end, groups leave Keycloak), with the admin as the actor of the audit
+         *     event. A Deleted organization answers 204 again; a request (Pending
+         *     or Rejected) is rejected, not deleted.
+         */
+        delete: operations["deleteAdminOrganization"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/organizations/{orgId}/entitlement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Organization id (`org-<ulid>`). Not a slug, which a Rejected and a Pending request may share. */
+                orgId: components["parameters"]["adminOrgId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change an organization's entitlement (Platform Admin)
+         * @description Every limit must stay at or above what the organization uses, and
+         *     `maxGroups` at 3 or more (the default groups count): otherwise 409
+         *     `ENTITLEMENT_BELOW_USAGE` with `details.limit` (the first limit too
+         *     low), `details.used` and `details.requested`. The audit event keeps
+         *     the values before and after.
+         */
+        put: operations["putAdminEntitlement"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Users who have logged in, by email (Platform Admin)
+         * @description Ordered by email. `q` keeps those whose email or display name
+         *     contains it, case-insensitively; `status` keeps Active or Disabled
+         *     accounts (every account without it).
+         */
+        get: operations["listAdminUsers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/users/{userId}:disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Disable a user's account (Platform Admin)
+         * @description One transaction: `status=Disabled`, every portal session of the user
+         *     ends, and the group sync worker disables the account in Keycloak
+         *     (`syncStatus` Pending until it has). A Platform Admin cannot disable
+         *     themselves. Disabling a disabled user changes nothing.
+         */
+        post: operations["disableUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/users/{userId}:enable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enable a disabled user's account again (Platform Admin)
+         * @description The group sync worker enables the account in Keycloak. Enabling an active user changes nothing.
+         */
+        post: operations["enableUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/organizations/{orgId}/cluster-grants/{clusterId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Organization id (`org-<ulid>`). Not a slug, which a Rejected and a Pending request may share. */
+                orgId: components["parameters"]["adminOrgId"];
+                clusterId: components["parameters"]["clusterId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Give an Active organization a grant on a cluster, or change it (Platform Admin)
+         * @description `clusterId` in the body must be the path's. A new grant needs a Ready
+         *     cluster (409 `CLUSTER_NOT_READY`) and is the default when it is the
+         *     organization's only one. The grant lists at least one network pool;
+         *     every pool is on its cluster, a network pool shared or the
+         *     organization's own. Changing a grant sends nothing to the cluster and
+         *     never touches running Workspaces (PRODUCT-PLAN §5.5); the audit event
+         *     keeps the values before and after.
+         */
+        put: operations["putClusterGrant"];
+        post?: never;
+        /**
+         * Take an organization's grant on a cluster away (Platform Admin)
+         * @description Refused (409 `CONFLICT`, `details.dedicatedNodes`) while the
+         *     organization holds dedicated nodes on the cluster. Deleting the
+         *     default grant makes the oldest grant left the default.
+         */
+        delete: operations["deleteClusterGrant"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/cluster-grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every grant of every organization, with what its Workspaces hold (Platform Admin) */
+        get: operations["listAdminClusterGrants"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/clusters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The cluster registry (Platform Admin) */
+        get: operations["listAdminClusters"];
+        put?: never;
+        /** Register a cluster; it stays Registered until an Admin marks it Ready (Platform Admin) */
+        post: operations["registerCluster"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/clusters/{clusterId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clusterId: components["parameters"]["clusterId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a cluster registered by mistake (Platform Admin)
+         * @description Only while it is Registered (never made Ready) and nothing refers
+         *     to it: no grant, shared pool, network pool, node, node grant,
+         *     onboarding policy, Workspace or outbox event. Deleting a deleted
+         *     cluster again answers 204 (its cluster.delete is in the audit trail).
+         */
+        delete: operations["deleteCluster"];
+        options?: never;
+        head?: never;
+        /**
+         * Change a cluster's metadata or status (Platform Admin)
+         * @description Status moves as architecture/04-state-machines.md §6 allows, set by
+         *     hand in the MVP: `Registered → Ready`, then among `Ready`,
+         *     `Maintenance` and `Unavailable`; never back to `Registered` (409
+         *     `CONFLICT`, `details.field` = `status`). `reservedCidrs` may not
+         *     overlap a network pool of the cluster (409 `CIDR_OVERLAP`).
+         */
+        patch: operations["patchCluster"];
+        trace?: never;
+    };
+    "/admin/clusters/{clusterId}/nodes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clusterId: components["parameters"]["clusterId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The nodes of a cluster as last reported, free, in a pool or dedicated (Platform Admin)
+         * @description The operator reports them (PlatformNodeInventory) and the
+         *     provisioning worker copies them here; the seed writes them once
+         *     before the operator has.
+         */
+        get: operations["listClusterNodes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/clusters/{clusterId}/shared-pools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clusterId: components["parameters"]["clusterId"];
+            };
+            cookie?: never;
+        };
+        /** A cluster's shared pools with their nodes and capacity (Platform Admin) */
+        get: operations["listSharedPools"];
+        put?: never;
+        /**
+         * Add a shared pool to a cluster (Platform Admin)
+         * @description The id is a DNS label unique across clusters; `system` is the label
+         *     of the system pool and refused. A node that joins must be free: a
+         *     Ready worker of the cluster, in no pool and dedicated to nobody. A
+         *     `sharedpool.update` operation has the operator label them.
+         */
+        post: operations["createSharedPool"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/clusters/{clusterId}/shared-pools/{poolId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clusterId: components["parameters"]["clusterId"];
+                poolId: components["parameters"]["poolId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change a shared pool's name, overcommit ratio, system reserve and nodes (Platform Admin)
+         * @description `nodes` is the whole list: a node left out leaves the pool (its Pods
+         *     keep running: drain it yourself to take it out for good). A node
+         *     that joins must be free. A change of nodes starts a
+         *     `sharedpool.update` operation: the operator labels the pool's nodes
+         *     and takes the label off the others. The audit event keeps before
+         *     and after.
+         */
+        put: operations["putSharedPool"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/clusters/{clusterId}/network-pools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clusterId: components["parameters"]["clusterId"];
+            };
+            cookie?: never;
+        };
+        /** A cluster's network pools (Platform Admin) */
+        get: operations["listNetworkPools"];
+        put?: never;
+        /**
+         * Add a network pool to a cluster (Platform Admin)
+         * @description Its ranges overlap no other network pool of the cluster and none of
+         *     the cluster's reserved ranges (409 `CIDR_OVERLAP`, `details.cidr`,
+         *     `details.conflictsWith`). Without `organizationId` any
+         *     organization's grant may list it.
+         */
+        post: operations["createNetworkPool"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/clusters/{clusterId}/network-pools/{poolId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clusterId: components["parameters"]["clusterId"];
+                poolId: components["parameters"]["poolId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change a network pool's ranges or prefix lengths (Platform Admin)
+         * @description A range added is checked like a new pool's. Only the database
+         *     changes: CIDRs are handed out by the API.
+         */
+        patch: operations["patchNetworkPool"];
+        trace?: never;
+    };
+    "/admin/organizations/{orgId}/cluster-grants/{clusterId}/dedicated-nodes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Organization id (`org-<ulid>`). Not a slug, which a Rejected and a Pending request may share. */
+                orgId: components["parameters"]["adminOrgId"];
+                clusterId: components["parameters"]["clusterId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set the nodes an organization holds on a cluster (Platform Admin)
+         * @description `nodes` is the whole set, under the organization's grant on the
+         *     cluster (404 without one). A new node must be a worker of the cluster
+         *     in no pool and dedicated to nobody; it starts `NotReady` until the
+         *     operator has checked it. A node left out is revoked; a node kept
+         *     takes the system reserve given. Each node given or taken back starts
+         *     a `node.grant` or `node.revoke` operation. The audit event keeps
+         *     before and after.
+         */
+        put: operations["putDedicatedNodes"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The parts the platform needs, the work in hand and each cluster's pools (Platform Admin)
+         * @description Judged from the database: how long events and group changes have
+         *     waited, the group sync worker's last failure, each cluster's status
+         *     and last health check (every 30 s by the provisioning worker).
+         */
+        get: operations["getPlatformHealth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/onboarding-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What approving a request proposes (Platform Admin)
+         * @description 404 when no policy is active.
+         */
+        get: operations["getOnboardingPolicy"];
+        /**
+         * Replace the onboarding policy (Platform Admin)
+         * @description `clusterGrant.clusterId` is the default cluster of new
+         *     organizations. What the policy proposes must suit any organization:
+         *     its network pools are shared ones. Grants already given are copies
+         *     and do not change (PRODUCT-PLAN §5.2.1).
+         */
+        put: operations["putOnboardingPolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/operations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Operations of every organization and of clusters, newest first (Platform Admin) */
+        get: operations["listAdminOperations"];
         put?: never;
         post?: never;
         delete?: never;
@@ -632,9 +1751,11 @@ export interface components {
     schemas: {
         /**
          * @description Stable error codes the UI switches on (IMPLEMENTATION-PLAN §3.3). Grows with the endpoints.
+         *     `SERVICE_BUSY` (503, any operation): no database connection was free
+         *     within 5 seconds; nothing was done, retry after `Retry-After` seconds.
          * @enum {string}
          */
-        ErrorCode: "VALIDATION_FAILED" | "UNAUTHENTICATED" | "FORBIDDEN" | "NOT_FOUND" | "CONFLICT" | "METHOD_NOT_ALLOWED" | "IDEMPOTENCY_KEY_REUSED" | "RATE_LIMITED" | "SLUG_TAKEN" | "ORG_REQUEST_PENDING" | "CLUSTER_NOT_READY" | "ORG_NOT_ACTIVE" | "ENTITLEMENT_EXCEEDED" | "INVITATION_INVALID" | "INVITATION_EMAIL_MISMATCH" | "TRANSFER_NOT_ALLOWED" | "RECIPIENT_NOT_ORG_ADMIN" | "TRANSFER_INVALID" | "LEAVE_NOT_ALLOWED" | "INTERNAL";
+        ErrorCode: "VALIDATION_FAILED" | "UNAUTHENTICATED" | "FORBIDDEN" | "NOT_FOUND" | "CONFLICT" | "METHOD_NOT_ALLOWED" | "IDEMPOTENCY_KEY_REUSED" | "RATE_LIMITED" | "SLUG_TAKEN" | "ORG_REQUEST_PENDING" | "CLUSTER_NOT_READY" | "ORG_NOT_ACTIVE" | "ENTITLEMENT_EXCEEDED" | "INVITATION_INVALID" | "INVITATION_EMAIL_MISMATCH" | "TRANSFER_NOT_ALLOWED" | "RECIPIENT_NOT_ORG_ADMIN" | "TRANSFER_INVALID" | "LEAVE_NOT_ALLOWED" | "OWNER_USER_NOT_FOUND" | "ENTITLEMENT_BELOW_USAGE" | "CIDR_OVERLAP" | "CLUSTER_NOT_GRANTED" | "LAST_OWNER_BINDING" | "GROUP_SYNC_PENDING" | "WORKSPACE_NOT_READY" | "CLUSTER_GRANT_QUOTA_EXCEEDED" | "CLUSTER_GRANT_BELOW_ALLOCATION" | "WORKSPACE_QUOTA_BELOW_USAGE" | "ORGANIZATION_NOT_EMPTY" | "COMPUTE_POOL_CAPACITY_EXCEEDED" | "DEDICATED_NODE_NOT_GRANTED" | "DEDICATED_NODE_NOT_READY" | "DEDICATED_NODE_INSUFFICIENT_CAPACITY" | "CIDR_OUTSIDE_ALLOWED_POOL" | "NETWORK_POOL_EXHAUSTED" | "ROUTE_QUOTA_EXCEEDED" | "ROUTE_HOSTNAME_TAKEN" | "SERVICE_BUSY" | "INTERNAL";
         ErrorResponse: {
             code: components["schemas"]["ErrorCode"];
             message: string;
@@ -654,7 +1775,8 @@ export interface components {
         };
         Operation: {
             id: string;
-            orgId: string;
+            /** @description Absent on an operation on a cluster itself, e.g. sharedpool.update; only a Platform Admin sees those */
+            orgId?: string;
             /** @description e.g. Workspace */
             resourceType: string;
             resourceId: string;
@@ -667,6 +1789,12 @@ export interface components {
              */
             state: "Pending" | "Running" | "Succeeded" | "Failed" | "Blocked";
             progress: number;
+            /**
+             * @description While Running, what the cluster reports is not done yet (its
+             *     Conditions not True), e.g. a Capsule replication retried. Absent
+             *     when there is nothing to say.
+             */
+            message?: string;
             /** @description Set when Failed or Blocked, e.g. APPLY_FAILED */
             errorCode?: string;
             errorMessage?: string;
@@ -748,9 +1876,273 @@ export interface components {
         /** @description Limits that do not depend on a cluster (PRODUCT-PLAN §5.1). */
         Entitlement: {
             maxMembers: number;
-            /** @description Includes the three default groups. */
+            /**
+             * @description Includes the three default groups, so at least 3: fewer is
+             *     `VALIDATION_FAILED` when approving or creating an organization,
+             *     and `ENTITLEMENT_BELOW_USAGE` when changing an entitlement.
+             */
             maxGroups: number;
             maxWorkspacesTotal: number;
+        };
+        /**
+         * @description TenantOwner: owner of the Capsule Tenant. Developer, Viewer: tenantry:tenant-developer, tenantry:tenant-viewer (PRODUCT-PLAN §10.3)
+         * @enum {string}
+         */
+        WorkspaceRole: "TenantOwner" | "Developer" | "Viewer";
+        /**
+         * @description architecture/04-state-machines §1
+         * @enum {string}
+         */
+        WorkspaceState: "Provisioning" | "Ready" | "Updating" | "Cordoned" | "Degraded" | "Failed" | "Deleting";
+        WorkspaceSlug: string;
+        /** @description The part after `<org>-<workspace>-`; the full name must fit 63 characters. */
+        NamespaceSuffix: string;
+        /**
+         * @description The quota every Namespace of the Workspace shares (PRODUCT-PLAN §5.4).
+         *     Shared: limits at least the requests. Dedicated (M8): limits equal
+         *     the requests and may be left out.
+         */
+        WorkspaceResources: {
+            requestsCpu: components["schemas"]["Quantity"];
+            requestsMemory: components["schemas"]["Quantity"];
+            limitsCpu?: components["schemas"]["Quantity"];
+            limitsMemory?: components["schemas"]["Quantity"];
+            pods: number;
+            requestsStorage: components["schemas"]["Quantity"];
+            /** @description Namespaces the Workspace may hold, however created */
+            namespaceQuota: number;
+        };
+        WorkspaceCompute: {
+            /** @enum {string} */
+            mode: "Shared" | "Dedicated";
+            sharedPoolId?: components["schemas"]["PoolId"];
+            dedicatedNodeGrantId?: string;
+        };
+        WorkspaceBindingInput: {
+            groupId: string;
+            role: components["schemas"]["WorkspaceRole"];
+        };
+        WorkspaceCreate: {
+            slug: components["schemas"]["WorkspaceSlug"];
+            displayName: string;
+            clusterId: string;
+            compute: components["schemas"]["WorkspaceCompute"];
+            resources: components["schemas"]["WorkspaceResources"];
+            /** @description Namespaces to create with the Workspace, as suffixes; they count against `namespaceQuota`. */
+            namespaces?: components["schemas"]["NamespaceSuffix"][];
+            network?: components["schemas"]["WorkspaceNetworkInput"];
+            /** @description Groups of the organization and their role; at least one TenantOwner, each group once. */
+            bindings: components["schemas"]["WorkspaceBindingInput"][];
+        };
+        WorkspacePatch: {
+            displayName?: string;
+            resources?: components["schemas"]["WorkspaceResources"];
+        };
+        WorkspaceChange: {
+            workspace: components["schemas"]["Workspace"];
+            /** @description Set when something changed */
+            operation?: components["schemas"]["Operation"];
+        };
+        WorkspaceUsage: {
+            /** @description Each quota of the Workspace, with what is used of it */
+            items: components["schemas"]["QuotaUse"][];
+            namespaces: components["schemas"]["WorkspaceNamespace"][];
+        };
+        QuotaUse: {
+            /** @enum {string} */
+            resource: "requestsCpu" | "requestsMemory" | "limitsCpu" | "limitsMemory" | "pods" | "requestsStorage";
+            /** @description A quantity; 0 until reported */
+            used: string;
+            limit: string;
+        };
+        WorkspaceBindingRole: {
+            role: components["schemas"]["WorkspaceRole"];
+        };
+        WorkspaceBinding: {
+            groupId: string;
+            groupName: string;
+            role: components["schemas"]["WorkspaceRole"];
+        };
+        WorkspaceRouteInput: {
+            /** @description A Namespace of the Workspace, by its full name */
+            namespace: string;
+            name: string;
+            /** @description A Service in that Namespace */
+            service: string;
+            port: number;
+        };
+        WorkspaceRoute: {
+            id: string;
+            namespace: string;
+            name: string;
+            hostname: string;
+            /** @description https://<hostname> */
+            url: string;
+            service: string;
+            port: number;
+            /**
+             * @description architecture/04-state-machines §9.3
+             * @enum {string}
+             */
+            state: "Desired" | "Creating" | "Active" | "Deleting";
+            /** @description Why the controller could not build the Ingress; empty when it did */
+            message: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        WorkspaceRouteList: {
+            items: components["schemas"]["WorkspaceRoute"][];
+        };
+        WorkspaceRouteChange: {
+            route: components["schemas"]["WorkspaceRoute"];
+            operation: components["schemas"]["Operation"];
+        };
+        ConsoleLink: {
+            /** @description The cluster's Headlamp, opened in the Workspace's first Namespace when it has one */
+            url: string;
+        };
+        WorkspaceBindingList: {
+            items: components["schemas"]["WorkspaceBinding"][];
+        };
+        WorkspaceBindingChange: {
+            /** @description Every binding of the Workspace after the change */
+            items: components["schemas"]["WorkspaceBinding"][];
+            operation?: components["schemas"]["Operation"];
+        };
+        WorkspaceNamespaceInput: {
+            name: components["schemas"]["NamespaceSuffix"];
+        };
+        WorkspaceNamespace: {
+            /** @description The full name, `<org>-<workspace>-<suffix>` */
+            name: string;
+            /** @enum {string} */
+            source: "portal" | "kubectl";
+            /**
+             * @description architecture/04-state-machines §9.2
+             * @enum {string}
+             */
+            state: "Desired" | "Creating" | "Active" | "Deleting";
+            /** @description What its Pods request, from its ResourceQuota (e.g. `requests.cpu`); empty until reported. */
+            usage: {
+                [key: string]: string;
+            };
+            /** @description Its Pods the scheduler cannot place (PodScheduled False, reason Unschedulable), as the controller last reported. */
+            unschedulablePods: number;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        WorkspaceNamespaceList: {
+            items: components["schemas"]["WorkspaceNamespace"][];
+        };
+        WorkspaceNamespaceChange: {
+            namespace: components["schemas"]["WorkspaceNamespace"];
+            operation: components["schemas"]["Operation"];
+        };
+        /**
+         * @description The Workspace's Pod address block (PRODUCT-PLAN §7.2). Left out: the
+         *     grant's first network pool, its default prefix length, the first
+         *     free block. `requestedCidr` (advanced) must be a free block of the pool.
+         */
+        WorkspaceNetworkInput: {
+            networkPoolId?: components["schemas"]["PoolId"];
+            prefixLength?: number;
+            requestedCidr?: string;
+        };
+        WorkspaceNetwork: {
+            networkPoolId: string;
+            cidr: string;
+            /** @enum {string} */
+            state: "Allocated" | "Releasing" | "Quarantined";
+        };
+        WorkspaceValidation: {
+            /** @enum {boolean} */
+            valid: true;
+            /** @description The block the Workspace would get now */
+            network: {
+                networkPoolId: string;
+                cidr: string;
+            };
+        };
+        AuditEvent: {
+            id: string;
+            /** Format: date-time */
+            at: string;
+            /** @description Absent when the platform acted on its own */
+            actor?: components["schemas"]["UserSummary"];
+            /** @description e.g. workspace.create */
+            action: string;
+            targetType: string;
+            targetId: string;
+            result: string;
+            detail: {
+                [key: string]: unknown;
+            };
+        };
+        AuditEventList: {
+            items: components["schemas"]["AuditEvent"][];
+            nextCursor?: string;
+        };
+        WorkspaceCondition: {
+            /** @description e.g. CapsuleTenantReady (architecture/04 §1.2) */
+            type: string;
+            /** @enum {string} */
+            status: "True" | "False" | "Unknown";
+            reason: string;
+            message: string;
+            /** Format: date-time */
+            lastTransitionTime?: string;
+        };
+        Workspace: {
+            id: string;
+            orgId: string;
+            clusterId: string;
+            slug: string;
+            /** @description `<org>-<slug>`: the Capsule Tenant and the prefix of its Namespaces */
+            k8sName: string;
+            displayName: string;
+            state: components["schemas"]["WorkspaceState"];
+            resources: components["schemas"]["WorkspaceResources"];
+            compute: components["schemas"]["WorkspaceCompute"];
+            /** @description Absent on a Workspace created before network allocations */
+            network?: components["schemas"]["WorkspaceNetwork"];
+            /** @description The cluster's apps domain, where the Workspace's Routes answer; on `GET /workspaces/{workspaceId}` only. */
+            appsDomain?: string;
+            /**
+             * @description The caller's roles in the Workspace through their groups, on
+             *     `GET /workspaces/{workspaceId}` only. The OrgOwner and OrgAdmins
+             *     manage it whatever this holds (their `myRole` on the organization).
+             */
+            myRoles?: components["schemas"]["WorkspaceRole"][];
+            /** @description As the controller last reported them; empty until it has. */
+            conditions: components["schemas"]["WorkspaceCondition"][];
+            /**
+             * @description Present while some of the Workspace's Pods cannot be placed on a
+             *     node; the state does not change for it (the Workspace stays
+             *     Ready). Shared: the pool's nodes are full. Dedicated: the
+             *     organization's node has no room.
+             */
+            scheduling?: components["schemas"]["WorkspaceScheduling"];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        WorkspaceScheduling: {
+            unschedulablePods: number;
+            /** @description The scheduler's message on the Pod waiting the longest, e.g. `0/6 nodes are available: 3 Insufficient cpu.` */
+            message: string;
+            /**
+             * Format: date-time
+             * @description When that Pod became unschedulable
+             */
+            since?: string;
+        };
+        WorkspaceList: {
+            items: components["schemas"]["Workspace"][];
+        };
+        WorkspaceAccepted: {
+            workspace: components["schemas"]["Workspace"];
+            operation: components["schemas"]["Operation"];
         };
         /**
          * @description A Kubernetes quantity, e.g. `500m` or `2` for CPU, `4Gi` for memory and storage.
@@ -799,6 +2191,320 @@ export interface components {
         Approval: {
             entitlement: components["schemas"]["Entitlement"];
             clusterGrant: components["schemas"]["ClusterGrantInput"];
+        };
+        AdminCluster: {
+            id: string;
+            displayName: string;
+            /** @enum {string} */
+            status: "Registered" | "Ready" | "Maintenance" | "Unavailable";
+            /** @description Capsule Proxy: the server of tenant kubeconfigs */
+            proxyEndpoint: string;
+            /** @description Headlamp */
+            consoleUrl: string;
+            /** @description Routes are <name>-<workspace>.<appsDomain> */
+            appsDomain: string;
+            /** @description Ranges the cluster already uses (Pod, Service, node CIDRs): network pools may not overlap them. */
+            reservedCidrs: string[];
+            /** Format: date-time */
+            lastHealthCheck?: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        AdminClusterList: {
+            items: components["schemas"]["AdminCluster"][];
+        };
+        ClusterCreate: {
+            id: components["schemas"]["PoolId"];
+            displayName: string;
+            proxyEndpoint: string;
+            consoleUrl: string;
+            appsDomain: string;
+            reservedCidrs?: string[];
+        };
+        ClusterPatch: {
+            displayName?: string;
+            /** @enum {string} */
+            status?: "Registered" | "Ready" | "Maintenance" | "Unavailable";
+            proxyEndpoint?: string;
+            consoleUrl?: string;
+            appsDomain?: string;
+            reservedCidrs?: string[];
+        };
+        OrganizationRef: {
+            id: string;
+            slug: string;
+            displayName: string;
+        };
+        AdminClusterGrant: {
+            organization: components["schemas"]["OrganizationRef"];
+            clusterGrant: components["schemas"]["ClusterGrant"];
+            usage: components["schemas"]["GrantUsage"];
+        };
+        AdminClusterGrantList: {
+            items: components["schemas"]["AdminClusterGrant"][];
+            nextCursor?: string;
+        };
+        OperationList: {
+            items: components["schemas"]["Operation"][];
+            nextCursor?: string;
+        };
+        NodeCapacity: {
+            cpu: components["schemas"]["Quantity"];
+            memory: components["schemas"]["Quantity"];
+            pods: number;
+        };
+        ClusterNode: {
+            name: string;
+            /** @enum {string} */
+            kind: "ControlPlane" | "System" | "Worker";
+            ready: boolean;
+            schedulable: boolean;
+            allocatable: components["schemas"]["NodeCapacity"];
+            sharedPoolId?: string;
+            dedicatedTo?: components["schemas"]["OrganizationRef"];
+            /** Format: date-time */
+            observedAt: string;
+        };
+        ClusterNodeList: {
+            items: components["schemas"]["ClusterNode"][];
+        };
+        SharedPoolInput: {
+            name: string;
+            allocationOvercommitRatio: number;
+            systemReserve: components["schemas"]["NodeCapacity"];
+            nodes: string[];
+        };
+        SharedPoolCreate: {
+            id: components["schemas"]["PoolId"];
+            name: string;
+            allocationOvercommitRatio: number;
+            systemReserve: components["schemas"]["NodeCapacity"];
+            nodes: string[];
+        };
+        SharedPool: {
+            id: string;
+            clusterId: string;
+            name: string;
+            allocationOvercommitRatio: number;
+            systemReserve: components["schemas"]["NodeCapacity"];
+            nodes: string[];
+            /** @description reservable = the nodes' allocatable less systemReserve per node; ceiling = ratio × reservable; allocated: what Shared Workspaces hold */
+            capacity: {
+                reservable: components["schemas"]["NodeCapacity"];
+                ceiling: components["schemas"]["NodeCapacity"];
+                allocated: components["schemas"]["NodeCapacity"];
+            };
+            /** @description Set when the change gave the pool other nodes: the `sharedpool.update` that labels them on the cluster */
+            operation?: components["schemas"]["Operation"];
+        };
+        PlatformHealth: {
+            components: components["schemas"]["HealthComponent"][];
+            work: {
+                /** @description Pending or Running */
+                operationsRunning: number;
+                /** @description Failed or Blocked */
+                operationsNeedingAttention: number;
+                /** @description Group, member and account changes Keycloak does not have yet */
+                syncWaiting: number;
+                /** @description Organization requests waiting for review */
+                requestsWaiting: number;
+            };
+            clusters: components["schemas"]["HealthCluster"][];
+        };
+        HealthComponent: {
+            name: string;
+            /** @enum {string} */
+            state: "ok" | "warn";
+            detail: string;
+        };
+        HealthCluster: {
+            id: string;
+            displayName: string;
+            /** @enum {string} */
+            status: "Registered" | "Ready" | "Maintenance" | "Unavailable";
+            /** Format: date-time */
+            lastHealthCheck?: string;
+            pools: components["schemas"]["HealthPool"][];
+        };
+        HealthPool: {
+            id: string;
+            name: string;
+            allocated: components["schemas"]["NodeCapacity"];
+            ceiling: components["schemas"]["NodeCapacity"];
+        };
+        SharedPoolList: {
+            items: components["schemas"]["SharedPool"][];
+        };
+        NetworkPoolCreate: {
+            id: components["schemas"]["PoolId"];
+            /** @description Absent: a pool any organization's grant may list */
+            organizationId?: string;
+            cidrs: string[];
+            defaultPrefixLength: number;
+            allowedPrefixLengths: number[];
+        };
+        NetworkPoolPatch: {
+            cidrs?: string[];
+            defaultPrefixLength?: number;
+            allowedPrefixLengths?: number[];
+        };
+        NetworkPool: {
+            id: string;
+            clusterId: string;
+            organizationId?: string;
+            cidrs: string[];
+            defaultPrefixLength: number;
+            allowedPrefixLengths: number[];
+        };
+        NetworkPoolList: {
+            items: components["schemas"]["NetworkPool"][];
+        };
+        DedicatedNodesInput: {
+            nodes: {
+                name: string;
+                systemReserve: components["schemas"]["NodeCapacity"];
+            }[];
+        };
+        DedicatedNode: {
+            id: string;
+            clusterId: string;
+            name: string;
+            allocatable: components["schemas"]["NodeCapacity"];
+            systemReserve: components["schemas"]["NodeCapacity"];
+            reservable: components["schemas"]["NodeCapacity"];
+            reserved: components["schemas"]["NodeCapacity"];
+            remaining: components["schemas"]["NodeCapacity"];
+            /** @enum {string} */
+            nodeState: "Ready" | "NotReady" | "Cordoned";
+            /** @enum {string} */
+            capacityState: "Available" | "PartiallyAllocated" | "FullyAllocated" | "Overcommitted";
+        };
+        DedicatedNodeList: {
+            items: components["schemas"]["DedicatedNode"][];
+            /** @description On a change: a `node.grant` per node given and a `node.revoke` per node taken back, which the cluster follows */
+            operations?: components["schemas"]["Operation"][];
+        };
+        /** @description A cluster as an organization sees it, without the ranges it reserves. */
+        OrgCluster: {
+            id: string;
+            displayName: string;
+            /** @enum {string} */
+            status: "Registered" | "Ready" | "Maintenance" | "Unavailable";
+            proxyEndpoint: string;
+            consoleUrl: string;
+            appsDomain: string;
+            grantId: string;
+            /** @description The organization's default cluster */
+            isDefault: boolean;
+            /** @description Shared pools the grant lists */
+            sharedPools: number;
+            /** @description Nodes dedicated to the organization there */
+            dedicatedNodes: number;
+        };
+        OrgClusterList: {
+            items: components["schemas"]["OrgCluster"][];
+        };
+        ComputeOptions: {
+            items: {
+                /** @enum {string} */
+                mode: "Shared" | "Dedicated";
+                available: boolean;
+                /** @description Why the mode cannot be chosen */
+                reason?: string;
+            }[];
+        };
+        /** @description A shared pool as a summary; its nodes are not shown. */
+        OrgSharedPool: {
+            id: string;
+            name: string;
+            nodeCount: number;
+            /** @description ceiling: what all Workspaces on the pool may reserve; allocated: what they do */
+            capacity: {
+                ceiling: components["schemas"]["NodeCapacity"];
+                allocated: components["schemas"]["NodeCapacity"];
+            };
+        };
+        OrgSharedPoolList: {
+            items: components["schemas"]["OrgSharedPool"][];
+        };
+        OrgDedicatedNode: {
+            /** @description The node grant's id */
+            id: string;
+            name: string;
+            /** @enum {string} */
+            nodeState: "Ready" | "NotReady" | "Cordoned";
+            /** @enum {string} */
+            capacityState: "Available" | "PartiallyAllocated" | "FullyAllocated" | "Overcommitted";
+            reservable: components["schemas"]["NodeCapacity"];
+            reserved: components["schemas"]["NodeCapacity"];
+            remaining: components["schemas"]["NodeCapacity"];
+            /** @description The organization's Workspaces holding a reservation on the node */
+            workspaces: string[];
+        };
+        OrgDedicatedNodeList: {
+            items: components["schemas"]["OrgDedicatedNode"][];
+        };
+        OrgNetworkPool: {
+            id: string;
+            cidrs: string[];
+            defaultPrefixLength: number;
+            allowedPrefixLengths: number[];
+            /** @description Any organization's grant may list it; false: the organization's own */
+            shared: boolean;
+        };
+        NetworkPoolAvailability: {
+            id: string;
+            cidrs: string[];
+            defaultPrefixLength: number;
+            /** @description Free blocks at each allowed prefix length */
+            free: components["schemas"]["FreeBlocks"][];
+            /** @description The organization's own blocks in the pool */
+            blocks: components["schemas"]["NetworkBlock"][];
+        };
+        FreeBlocks: {
+            prefixLength: number;
+            blocks: number;
+        };
+        NetworkBlock: {
+            /** @description The Workspace's k8s name */
+            workspace: string;
+            cidr: string;
+            /** @enum {string} */
+            state: "Allocated" | "Releasing" | "Quarantined";
+        };
+        OrgNetworkPoolList: {
+            items: components["schemas"]["OrgNetworkPool"][];
+        };
+        AdminOrganizationCreate: {
+            slug: string;
+            displayName: string;
+            description?: string;
+            /** @description Compared lowercase */
+            ownerEmail: string;
+            entitlement: components["schemas"]["Entitlement"];
+            clusterGrant: components["schemas"]["ClusterGrantInput"];
+        };
+        AdminOrganizationDetail: {
+            organization: components["schemas"]["AdminOrganization"];
+            entitlement?: components["schemas"]["Entitlement"];
+            clusterGrants: components["schemas"]["ClusterGrant"][];
+            /** @description The nodes the organization holds, on every cluster. */
+            dedicatedNodes?: components["schemas"]["DedicatedNode"][];
+            usage?: components["schemas"]["OrganizationUsage"];
+        };
+        AdminUser: {
+            id: string;
+            email?: string;
+            displayName: string;
+            /** @enum {string} */
+            status: "Active" | "Disabled";
+            syncStatus: components["schemas"]["SyncStatus"];
+            /** Format: date-time */
+            createdAt: string;
+        };
+        AdminUserList: {
+            items: components["schemas"]["AdminUser"][];
+            nextCursor?: string;
         };
         ApprovedOrganization: {
             organization: components["schemas"]["AdminOrganization"];
@@ -1021,7 +2727,10 @@ export interface components {
         operationId: string;
         /** @description Organization id (`org-<ulid>`). Not a slug, which a Rejected and a Pending request may share. */
         adminOrgId: string;
+        clusterId: components["schemas"]["PoolId"];
+        poolId: components["schemas"]["PoolId"];
         groupId: string;
+        workspaceId: string;
         transferId: string;
         /** @description As `Idempotency-Key`, and required here (IMPLEMENTATION-PLAN §3.4). */
         idempotencyKeyRequired: string;
@@ -1170,6 +2879,49 @@ export interface operations {
             404: components["responses"]["Error"];
         };
     };
+    deleteOrganization: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Organization id (`org-<ulid>`, 30 characters) or slug (at most 20
+                 *     characters), so the two can never be confused.
+                 */
+                orgId: components["parameters"]["orgId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /**
+             * @description `ORG_NOT_ACTIVE`: a request not approved is not deleted this way.
+             *     `ORGANIZATION_NOT_EMPTY`: something is left. `details.workspaces`: Workspaces not deleted yet;
+             *     `details.dedicatedNodes`: nodes a Platform Admin must take back; `details.quarantinedWorkspaces`:
+             *     deleted Workspaces whose address block is still in quarantine, and `details.deletableAfter`
+             *     when the last of them ends (only waiting helps).
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
     patchOrganization: {
         parameters: {
             query?: never;
@@ -1272,6 +3024,278 @@ export interface operations {
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["OrgNotActive"];
+        };
+    };
+    listOrgClusters: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Organization id (`org-<ulid>`, 30 characters) or slug (at most 20
+                 *     characters), so the two can never be confused.
+                 */
+                orgId: components["parameters"]["orgId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgClusterList"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description The organization is not Active (`ORG_NOT_ACTIVE`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getOrgCluster: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Organization id (`org-<ulid>`, 30 characters) or slug (at most 20
+                 *     characters), so the two can never be confused.
+                 */
+                orgId: components["parameters"]["orgId"];
+                clusterId: components["parameters"]["clusterId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgCluster"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description The organization is not Active (`ORG_NOT_ACTIVE`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getComputeOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Organization id (`org-<ulid>`, 30 characters) or slug (at most 20
+                 *     characters), so the two can never be confused.
+                 */
+                orgId: components["parameters"]["orgId"];
+                clusterId: components["parameters"]["clusterId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComputeOptions"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description The organization is not Active (`ORG_NOT_ACTIVE`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listOrgSharedPools: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Organization id (`org-<ulid>`, 30 characters) or slug (at most 20
+                 *     characters), so the two can never be confused.
+                 */
+                orgId: components["parameters"]["orgId"];
+                clusterId: components["parameters"]["clusterId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgSharedPoolList"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description The organization is not Active (`ORG_NOT_ACTIVE`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listOrgDedicatedNodes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Organization id (`org-<ulid>`, 30 characters) or slug (at most 20
+                 *     characters), so the two can never be confused.
+                 */
+                orgId: components["parameters"]["orgId"];
+                clusterId: components["parameters"]["clusterId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgDedicatedNodeList"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description The organization is not Active (`ORG_NOT_ACTIVE`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listOrgNetworkPools: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Organization id (`org-<ulid>`, 30 characters) or slug (at most 20
+                 *     characters), so the two can never be confused.
+                 */
+                orgId: components["parameters"]["orgId"];
+                clusterId: components["parameters"]["clusterId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgNetworkPoolList"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description The organization is not Active (`ORG_NOT_ACTIVE`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getNetworkPoolAvailability: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Organization id (`org-<ulid>`, 30 characters) or slug (at most 20
+                 *     characters), so the two can never be confused.
+                 */
+                orgId: components["parameters"]["orgId"];
+                poolId: components["parameters"]["poolId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkPoolAvailability"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description The organization is not Active (`ORG_NOT_ACTIVE`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     listInvitations: {
@@ -1858,6 +3882,15 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
+            /** @description `CONFLICT`: the group still has a role in a Workspace (`details.workspaceIds`); take the roles away first. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             429: components["responses"]["RateLimited"];
         };
     };
@@ -1952,6 +3985,843 @@ export interface operations {
             429: components["responses"]["RateLimited"];
         };
     };
+    listWorkspaces: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Organization id (`org-<ulid>`, 30 characters) or slug (at most 20
+                 *     characters), so the two can never be confused.
+                 */
+                orgId: components["parameters"]["orgId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceList"];
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    createWorkspace: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description As `Idempotency-Key`, and required here (IMPLEMENTATION-PLAN §3.4). */
+                "Idempotency-Key": components["parameters"]["idempotencyKeyRequired"];
+            };
+            path: {
+                /**
+                 * @description Organization id (`org-<ulid>`, 30 characters) or slug (at most 20
+                 *     characters), so the two can never be confused.
+                 */
+                orgId: components["parameters"]["orgId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspaceCreate"];
+            };
+        };
+        responses: {
+            /** @description Accepted; the cluster side follows asynchronously */
+            202: {
+                headers: {
+                    /** @description URL of the new Workspace */
+                    Location: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceAccepted"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /**
+             * @description `ORG_NOT_ACTIVE`: the organization is not approved yet.
+             *     `SLUG_TAKEN`: another Workspace of the organization has this slug,
+             *     or one that nests with it at a `-` (`solar` and `solar-prod`);
+             *     `details.workspaceId` names it.
+             *     `CLUSTER_NOT_GRANTED`: the organization has no grant on `clusterId`.
+             *     `CLUSTER_NOT_READY`: the cluster is not Ready.
+             *     `LAST_OWNER_BINDING`: no binding gives a group the TenantOwner role.
+             *     `GROUP_SYNC_PENDING`: a bound group has not reached Keycloak yet
+             *     (`details.groupId`).
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            422: components["responses"]["IdempotencyKeyReused"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    validateWorkspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Organization id (`org-<ulid>`, 30 characters) or slug (at most 20
+                 *     characters), so the two can never be confused.
+                 */
+                orgId: components["parameters"]["orgId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspaceCreate"];
+            };
+        };
+        responses: {
+            /** @description It would be created so */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceValidation"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description The conflicts of `POST .../workspaces`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listAuditEvents: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description Opaque; pass `nextCursor` from the previous page. */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /**
+                 * @description Organization id (`org-<ulid>`, 30 characters) or slug (at most 20
+                 *     characters), so the two can never be confused.
+                 */
+                orgId: components["parameters"]["orgId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditEventList"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["OrgNotActive"];
+        };
+    };
+    getWorkspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workspace"];
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    deleteWorkspace: {
+        parameters: {
+            query: {
+                confirmName: string;
+            };
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted; follow the `workspace.delete` operation */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceChange"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description `WORKSPACE_NOT_READY`: an operation on it is under way, or it is being deleted already. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    patchWorkspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspacePatch"];
+            };
+        };
+        responses: {
+            /** @description Unchanged */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceChange"];
+                };
+            };
+            /** @description Changed; the cluster follows */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceChange"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /**
+             * @description `WORKSPACE_NOT_READY`: not Ready or Degraded, or an operation on it is under way.
+             *     `CLUSTER_GRANT_QUOTA_EXCEEDED`: the larger quota does not fit in the grant (`details.resource`).
+             *     `WORKSPACE_QUOTA_BELOW_USAGE`: below what the Workspace uses (`details.field`, `details.used`).
+             *     `CLUSTER_NOT_READY`: resizing waits for the cluster.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    cordonWorkspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Already so */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceChange"];
+                };
+            };
+            /** @description Accepted; the Workspace changes state once the cluster has done it */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceChange"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description `WORKSPACE_NOT_READY`: not in a state it can cordon from, or an operation on it is under way. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    uncordonWorkspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Already so */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceChange"];
+                };
+            };
+            /** @description Accepted; the Workspace changes state once the cluster has done it */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceChange"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description `WORKSPACE_NOT_READY`: not in a state it can uncordon from, or an operation on it is under way. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getWorkspaceUsage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceUsage"];
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    listWorkspaceOperations: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationList"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    listWorkspaceRoutes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceRouteList"];
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    createWorkspaceRoute: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description A UUID the client generates once per intended change and sends again
+                 *     on every retry of it (IMPLEMENTATION-PLAN §3.4). A repeat of a request
+                 *     that succeeded gets the stored response, marked `Idempotent-Replayed:
+                 *     true`, and changes nothing. A request that failed stores nothing, so
+                 *     it can be corrected and sent again under the same key. Keys are per
+                 *     user and kept 24 hours.
+                 */
+                "Idempotency-Key"?: components["parameters"]["idempotencyKey"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspaceRouteInput"];
+            };
+        };
+        responses: {
+            /** @description Accepted; the cluster follows */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceRouteChange"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /**
+             * @description `WORKSPACE_NOT_READY`: the Workspace is not Ready or Degraded, an operation on it is under way,
+             *     or the Namespace is not Active yet (`details.field` = `namespace`).
+             *     `ROUTE_QUOTA_EXCEEDED`: the Workspace has 20 Routes.
+             *     `ROUTE_HOSTNAME_TAKEN`: another Route holds the hostname (`details.field` = `name`).
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            422: components["responses"]["IdempotencyKeyReused"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    deleteWorkspaceRoute: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                routeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted; the cluster follows */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceRouteChange"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description `WORKSPACE_NOT_READY`: the Workspace is not Ready or Degraded, or an operation on it is under way. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getWorkspaceKubeconfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The kubeconfig, as a file to save */
+            200: {
+                headers: {
+                    "Content-Disposition": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/yaml": string;
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    getWorkspaceConsoleLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsoleLink"];
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description `CLUSTER_NOT_READY`: the cluster is Unavailable. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listWorkspaceBindings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceBindingList"];
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    putWorkspaceBinding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                groupId: components["parameters"]["groupId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspaceBindingRole"];
+            };
+        };
+        responses: {
+            /** @description Unchanged */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceBindingChange"];
+                };
+            };
+            /** @description Changed; the cluster follows */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceBindingChange"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /**
+             * @description `WORKSPACE_NOT_READY`: the Workspace is not Ready or Degraded, or an operation on it is under way.
+             *     `LAST_OWNER_BINDING`: the group is the last TenantOwner.
+             *     `GROUP_SYNC_PENDING`: the group has not reached Keycloak yet.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    deleteWorkspaceBinding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                groupId: components["parameters"]["groupId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed; the cluster follows */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceBindingChange"];
+                };
+            };
+            /** @description The group holds no role in the Workspace */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /**
+             * @description `WORKSPACE_NOT_READY`: the Workspace is not Ready or Degraded, or an operation on it is under way.
+             *     `LAST_OWNER_BINDING`: the group is the last TenantOwner.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listWorkspaceNamespaces: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceNamespaceList"];
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    createWorkspaceNamespace: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description A UUID the client generates once per intended change and sends again
+                 *     on every retry of it (IMPLEMENTATION-PLAN §3.4). A repeat of a request
+                 *     that succeeded gets the stored response, marked `Idempotent-Replayed:
+                 *     true`, and changes nothing. A request that failed stores nothing, so
+                 *     it can be corrected and sent again under the same key. Keys are per
+                 *     user and kept 24 hours.
+                 */
+                "Idempotency-Key"?: components["parameters"]["idempotencyKey"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspaceNamespaceInput"];
+            };
+        };
+        responses: {
+            /** @description Accepted; the cluster follows */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceNamespaceChange"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /**
+             * @description `WORKSPACE_NOT_READY`: the Workspace is not Ready or Degraded, or an operation on it is under way.
+             *     `CONFLICT`: a Namespace has this name (`details.field` = `name`), or the Workspace has as
+             *     many Namespaces as `namespaceQuota` allows (`details.limit` = `namespaceQuota`).
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            422: components["responses"]["IdempotencyKeyReused"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    deleteWorkspaceNamespace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                /** @description The full name, e.g. `acme-solar-frontend` */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted; the cluster follows */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceNamespaceChange"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description `WORKSPACE_NOT_READY`: the Workspace is not Ready or Degraded, or an operation on it is under way. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
     getOperation: {
         parameters: {
             query?: never;
@@ -2022,6 +4892,65 @@ export interface operations {
             429: components["responses"]["RateLimited"];
         };
     };
+    getOperationEvents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                operationId: components["parameters"]["operationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description An event stream */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    forceOperation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                operationId: components["parameters"]["operationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Running again */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Operation"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description `CONFLICT`: not a Blocked Workspace delete. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
     adminListOrganizations: {
         parameters: {
             query?: {
@@ -2043,6 +4972,893 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminOrganizationList"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    createAdminOrganization: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description As `Idempotency-Key`, and required here (IMPLEMENTATION-PLAN §3.4). */
+                "Idempotency-Key": components["parameters"]["idempotencyKeyRequired"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminOrganizationCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovedOrganization"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            /**
+             * @description `SLUG_TAKEN`: another organization has the slug.
+             *     `CLUSTER_NOT_READY`: the grant's cluster is not Ready.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /**
+             * @description `OWNER_USER_NOT_FOUND`: nobody with this email has logged in.
+             *     `IDEMPOTENCY_KEY_REUSED`: the key came with another request.
+             */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getAdminOrganization: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Organization id (`org-<ulid>`). Not a slug, which a Rejected and a Pending request may share. */
+                orgId: components["parameters"]["adminOrgId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminOrganizationDetail"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    deleteAdminOrganization: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Organization id (`org-<ulid>`). Not a slug, which a Rejected and a Pending request may share. */
+                orgId: components["parameters"]["adminOrgId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted, or deleted already */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /**
+             * @description `ORG_NOT_ACTIVE`: a request, Pending or Rejected.
+             *     `ORGANIZATION_NOT_EMPTY`: as for the owner's delete: `details.workspaces`,
+             *     `details.dedicatedNodes`, `details.quarantinedWorkspaces` and `details.deletableAfter`.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    putAdminEntitlement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Organization id (`org-<ulid>`). Not a slug, which a Rejected and a Pending request may share. */
+                orgId: components["parameters"]["adminOrgId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Entitlement"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Entitlement"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /**
+             * @description `ENTITLEMENT_BELOW_USAGE`: a limit below what is used.
+             *     `ORG_NOT_ACTIVE`: a request still under review, or rejected.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listAdminUsers: {
+        parameters: {
+            query?: {
+                q?: string;
+                status?: "Active" | "Disabled";
+                limit?: number;
+                /** @description Opaque; pass `nextCursor` from the previous page. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserList"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    disableUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUser"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    enableUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUser"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    putClusterGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Organization id (`org-<ulid>`). Not a slug, which a Rejected and a Pending request may share. */
+                orgId: components["parameters"]["adminOrgId"];
+                clusterId: components["parameters"]["clusterId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClusterGrantInput"];
+            };
+        };
+        responses: {
+            /** @description Changed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClusterGrant"];
+                };
+            };
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClusterGrant"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /**
+             * @description `CLUSTER_NOT_READY`: a new grant on a cluster that is not Ready.
+             *     `ORG_NOT_ACTIVE`: the organization is not Active.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    deleteClusterGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Organization id (`org-<ulid>`). Not a slug, which a Rejected and a Pending request may share. */
+                orgId: components["parameters"]["adminOrgId"];
+                clusterId: components["parameters"]["clusterId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description Dedicated nodes left (`CONFLICT`), or the organization is not Active (`ORG_NOT_ACTIVE`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listAdminClusterGrants: {
+        parameters: {
+            query?: {
+                clusterId?: components["schemas"]["PoolId"];
+                limit?: number;
+                /** @description Opaque; pass `nextCursor` from the previous page. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminClusterGrantList"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    listAdminClusters: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminClusterList"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    registerCluster: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description As `Idempotency-Key`, and required here (IMPLEMENTATION-PLAN §3.4). */
+                "Idempotency-Key": components["parameters"]["idempotencyKeyRequired"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClusterCreate"];
+            };
+        };
+        responses: {
+            /** @description Registered */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminCluster"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            /** @description A cluster with this id exists (`CONFLICT`, `details.field` = `id`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            422: components["responses"]["IdempotencyKeyReused"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    deleteCluster: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clusterId: components["parameters"]["clusterId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted, or deleted already */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /**
+             * @description `CONFLICT`: `details.status` when the cluster is not Registered; otherwise one count per
+             *     kind of thing still referring to it (`grants`, `sharedPools`, `networkPools`, `nodes`,
+             *     `nodeGrants`, `policies`, `workspaces`, `outboxEvents`).
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    patchCluster: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clusterId: components["parameters"]["clusterId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClusterPatch"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminCluster"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description A status change not allowed (`CONFLICT`), or reserved ranges overlapping a network pool (`CIDR_OVERLAP`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listClusterNodes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clusterId: components["parameters"]["clusterId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClusterNodeList"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    listSharedPools: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clusterId: components["parameters"]["clusterId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedPoolList"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    createSharedPool: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description As `Idempotency-Key`, and required here (IMPLEMENTATION-PLAN §3.4). */
+                "Idempotency-Key": components["parameters"]["idempotencyKeyRequired"];
+            };
+            path: {
+                clusterId: components["parameters"]["clusterId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharedPoolCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedPool"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description A pool with this id exists (`CONFLICT`, `details.field` = `id`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            422: components["responses"]["IdempotencyKeyReused"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    putSharedPool: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clusterId: components["parameters"]["clusterId"];
+                poolId: components["parameters"]["poolId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharedPoolInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedPool"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listNetworkPools: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clusterId: components["parameters"]["clusterId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkPoolList"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    createNetworkPool: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description As `Idempotency-Key`, and required here (IMPLEMENTATION-PLAN §3.4). */
+                "Idempotency-Key": components["parameters"]["idempotencyKeyRequired"];
+            };
+            path: {
+                clusterId: components["parameters"]["clusterId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkPoolCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkPool"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description A pool with this id exists (`CONFLICT`), or a range overlaps (`CIDR_OVERLAP`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            422: components["responses"]["IdempotencyKeyReused"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    patchNetworkPool: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clusterId: components["parameters"]["clusterId"];
+                poolId: components["parameters"]["poolId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkPoolPatch"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkPool"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description A range overlaps (`CIDR_OVERLAP`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    putDedicatedNodes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Organization id (`org-<ulid>`). Not a slug, which a Rejected and a Pending request may share. */
+                orgId: components["parameters"]["adminOrgId"];
+                clusterId: components["parameters"]["clusterId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DedicatedNodesInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DedicatedNodeList"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            /** @description The organization is not Active (`ORG_NOT_ACTIVE`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getPlatformHealth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformHealth"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    getOnboardingPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Approval"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    putOnboardingPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Approval"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Approval"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listAdminOperations: {
+        parameters: {
+            query?: {
+                state?: "Pending" | "Running" | "Succeeded" | "Failed" | "Blocked";
+                /**
+                 * @description Only what needs a Platform Admin: Failed or Blocked, and still the
+                 *     last word on its target. A later operation on the same target, a
+                 *     Workspace deleted, a node grant revoked or an organization deleted
+                 *     supersedes it. The Health page counts the same.
+                 */
+                attention?: boolean;
+                limit?: number;
+                /** @description Opaque; pass `nextCursor` from the previous page. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationList"];
                 };
             };
             400: components["responses"]["Error"];

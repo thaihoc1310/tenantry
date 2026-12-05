@@ -68,6 +68,86 @@ export const errorText: Record<ErrorCode | 'NETWORK', Text> = {
     en: 'The owner cannot leave. Hand the Organization over first.',
     vi: 'Owner không thể rời đi. Hãy chuyển giao Organization trước.',
   },
+  OWNER_USER_NOT_FOUND: {
+    en: 'The owner has never logged in to the portal. Ask them to log in once, then try again.',
+    vi: 'Người làm owner chưa từng đăng nhập portal. Nhờ họ đăng nhập một lần rồi thử lại.',
+  },
+  ENTITLEMENT_BELOW_USAGE: {
+    en: 'A limit cannot go below what the Organization already uses, and it keeps at least 3 groups.',
+    vi: 'Giới hạn không thể thấp hơn mức Organization đang dùng, và phải có ít nhất 3 group.',
+  },
+  CIDR_OVERLAP: {
+    en: 'This address range overlaps a range already in use.',
+    vi: 'Dải địa chỉ này trùng với một dải đang được dùng.',
+  },
+  CLUSTER_NOT_GRANTED: {
+    en: 'The Organization has no grant on this cluster.',
+    vi: 'Organization chưa được cấp quyền dùng cluster này.',
+  },
+  LAST_OWNER_BINDING: {
+    en: 'At least one group must keep the TenantOwner role.',
+    vi: 'Phải có ít nhất một group giữ vai trò TenantOwner.',
+  },
+  GROUP_SYNC_PENDING: {
+    en: 'A group has not reached the identity provider yet. Try again in a moment.',
+    vi: 'Một group chưa đồng bộ sang Keycloak. Hãy thử lại sau giây lát.',
+  },
+  WORKSPACE_NOT_READY: {
+    en: 'The Workspace is busy with another change. Try again once it is Ready.',
+    vi: 'Workspace đang bận với một thay đổi khác. Hãy thử lại khi nó Ready.',
+  },
+  CLUSTER_GRANT_QUOTA_EXCEEDED: {
+    en: 'This does not fit in what the Organization was granted on the cluster.',
+    vi: 'Yêu cầu vượt phần Organization được cấp trên cluster này.',
+  },
+  CLUSTER_GRANT_BELOW_ALLOCATION: {
+    en: 'The grant cannot go below what the Workspaces already hold.',
+    vi: 'Không thể hạ grant xuống dưới phần các Workspace đang giữ.',
+  },
+  WORKSPACE_QUOTA_BELOW_USAGE: {
+    en: 'The Workspace already uses more than this. Free some first.',
+    vi: 'Workspace đang dùng nhiều hơn mức này. Hãy giải phóng bớt trước.',
+  },
+  ORGANIZATION_NOT_EMPTY: {
+    en: 'Delete its Workspaces first, and ask a Platform Admin to take back its dedicated nodes.',
+    vi: 'Hãy xóa các Workspace trước và nhờ Platform Admin thu hồi node dedicated.',
+  },
+  COMPUTE_POOL_CAPACITY_EXCEEDED: {
+    en: 'The shared pool has no room for this. Ask less, or ask a Platform Admin for more nodes.',
+    vi: 'Shared pool không còn đủ chỗ. Hãy xin ít hơn, hoặc nhờ Platform Admin thêm node.',
+  },
+  DEDICATED_NODE_NOT_GRANTED: {
+    en: 'This node is not one of the Organization’s dedicated nodes on the cluster.',
+    vi: 'Node này không phải node dedicated của Organization trên cluster.',
+  },
+  DEDICATED_NODE_NOT_READY: {
+    en: 'The dedicated node is not Ready. Ask a Platform Admin.',
+    vi: 'Node dedicated đang không Ready. Hãy hỏi Platform Admin.',
+  },
+  DEDICATED_NODE_INSUFFICIENT_CAPACITY: {
+    en: 'The dedicated node has not enough room left for this.',
+    vi: 'Node dedicated không còn đủ chỗ cho yêu cầu này.',
+  },
+  CIDR_OUTSIDE_ALLOWED_POOL: {
+    en: 'This address block is outside the network pool.',
+    vi: 'Dải địa chỉ này nằm ngoài network pool.',
+  },
+  NETWORK_POOL_EXHAUSTED: {
+    en: 'The network pool has no free address block of this size. Ask a Platform Admin.',
+    vi: 'Network pool không còn dải địa chỉ trống cỡ này. Hãy hỏi Platform Admin.',
+  },
+  ROUTE_QUOTA_EXCEEDED: {
+    en: 'This Workspace has 20 Routes, as many as allowed. Delete one first.',
+    vi: 'Workspace đã có 20 Route, tối đa cho phép. Hãy xóa bớt một Route trước.',
+  },
+  ROUTE_HOSTNAME_TAKEN: {
+    en: 'Another Route already uses this address. Choose another name.',
+    vi: 'Một Route khác đã dùng địa chỉ này. Hãy chọn tên khác.',
+  },
+  SERVICE_BUSY: {
+    en: 'The platform is busy. Nothing was changed; try again in a few seconds.',
+    vi: 'Hệ thống đang bận. Chưa có gì thay đổi; thử lại sau vài giây.',
+  },
   INTERNAL: {
     en: 'Something went wrong on our side. Your data is safe; try again in a moment.',
     vi: 'Hệ thống gặp lỗi. Dữ liệu của bạn vẫn an toàn; thử lại sau ít phút.',
@@ -76,4 +156,10 @@ export const errorText: Record<ErrorCode | 'NETWORK', Text> = {
     en: 'The platform could not be reached. Check your connection and try again.',
     vi: 'Không kết nối được tới hệ thống. Kiểm tra mạng rồi thử lại.',
   },
+}
+
+// refusalDetail is what an alert says under the English title of a refusal:
+// the Vietnamese explanation, then the server's own words.
+export function refusalDetail(e: { code: ErrorCode | 'NETWORK'; message: string }): string {
+  return `${errorText[e.code].vi} ${e.message}`
 }

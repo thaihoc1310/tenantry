@@ -141,11 +141,11 @@ Bảng tương ứng với lab bản đầu:
 | Tenant nodeSelector | `capsule.clastix.io/tenant: solar` | Shared: `tenantry.io/compute-pool: shared-general`; Dedicated: `workspaces.tenantry.io/<ws-id>: "true"` |
 | Node label | script gắn tay `capsule.clastix.io/tenant=solar` lên wk1,wk2 | Bảng "Ai gắn label/taint nào" ở mục 1 |
 | Admission | `PodNodeSelector` bật trong `60-enable-oidc.sh`; test `tests/wrong-node-pod.yaml` | `PodNodeSelector` + `PodTolerationRestriction` bật ở M1 (`deploy/cluster/70-apiserver.sh`); VAP chặn `nodeName` là hardening |
-| Node visibility | Capsule Proxy lọc Node theo `Tenant.spec.nodeSelector` | Shared: không grant Node `List` (portal chỉ show pool summary); Dedicated: Proxy chỉ trả node có membership label |
+| Node visibility | Capsule Proxy gate `ProxyClusterScoped`, không `GlobalProxySettings` (mục 8) | Shared và Dedicated: LIST Node qua Proxy rỗng, GET 403; portal hiển thị pool summary và node card |
 
 Quy tắc:
 
-- Vị trí Pod do hai admission plugin có sẵn của kube-apiserver ép, `PodNodeSelector` và `PodTolerationRestriction`, cấu hình qua annotation Namespace; bật cùng lúc ở M1 để chỉ khởi động lại kube-apiserver một lần. Annotation `defaultTolerations` và `tolerationsWhitelist` được gắn lên Namespace Dedicated từ M8; whitelist phải gồm các taint `node.kubernetes.io/*` mà Kubernetes tự thêm vào Pod, nếu không mọi Pod bị từ chối. Namespace Shared không có whitelist nên toleration lạ không bị từ chối, nhưng selector pool đã giữ Pod ngoài dedicated node.
+- Vị trí Pod do hai admission plugin có sẵn của kube-apiserver ép, `PodNodeSelector` và `PodTolerationRestriction`, cấu hình qua annotation Namespace; bật cùng lúc ở M1 để chỉ khởi động lại kube-apiserver một lần. Từ M8 ba annotation `scheduler.alpha.kubernetes.io/{node-selector,defaultTolerations,tolerationsWhitelist}` là metadata managed trong `Tenant.spec.rules[]` ở mọi Workspace (tenant sửa thì Capsule đặt lại). Whitelist phải gồm các taint `node.kubernetes.io/*` mà Kubernetes tự thêm vào Pod, nếu không mọi Pod bị từ chối. Namespace Dedicated: `defaultTolerations` là toleration của Organization, whitelist gồm toleration đó và các taint `node.kubernetes.io/*`. Namespace Shared: `defaultTolerations` rỗng, whitelist chỉ gồm các taint `node.kubernetes.io/*`, nên Pod Shared không tolerate được taint nào khác.
 - `PodNodeSelector` merge selector của Namespace vào mọi Pod và chỉ từ chối khi cùng key khác giá trị; selector khác key được nhận và Pod nằm `Pending`. Kubelet kiểm lại nodeSelector khi nhận Pod, nên `spec.nodeName` (bỏ qua scheduler, và kubelet không xét taint `NoSchedule`) vẫn không đặt được Pod ra ngoài pool hoặc node của nó: kubelet từ chối với lý do `NodeAffinity`. VAP chặn `nodeName` (A4) chỉ để báo lỗi rõ ngay lúc tạo, là hardening, không phải lớp bắt buộc. Capsule không có luật nào về `nodeName`.
 - Label/taint của Node: từ M8 một VAP chỉ cho ServiceAccount `tenantry-operator` đổi key `tenantry.io/*` và `workspaces.tenantry.io/*` trên Node (tenant vốn không có quyền ghi Node).
 - Nếu `PodNodeSelector`/`PodTolerationRestriction` bị tắt, enforcement hỏng im lặng — plan 6.4 yêu cầu test bắt buộc, chạy trong `make cluster-verify`.
@@ -307,8 +307,8 @@ flowchart TB
   I3 -->|"NetworkAllocation Allocated<br/>cidr 10.240.64.0/24"| CRN["PlatformWorkspace acme-solar<br/>spec.network.allocationRef / cidr"]
 
   subgraph CALICO["Trong Cluster (Workspace Controller render)"]
-    POOL["Calico IPPool acme-solar<br/>cidr 10.240.64.0/24<br/>assignmentMode Manual<br/>allowedUses [Workload]<br/>blockSize 26<br/>nodeSelector tenantry.io/compute-pool == 'shared-general'<br/>(Dedicated: workspaces.tenantry.io/ws-01jxyz == 'true';<br/>trước M8: all())<br/>vxlanMode CrossSubnet, natOutgoing true"]
-    NSA["Namespace acme-solar-frontend<br/>annotation cni.projectcalico.org/ipv4pools = ['acme-solar']<br/>(Capsule additionalMetadata inject,<br/>forbiddenAnnotations denied)"]
+    POOL["Calico IPPool acme-solar<br/>cidr 10.240.64.0/24<br/>assignmentMode Manual<br/>allowedUses [Workload]<br/>blockSize max(26, prefix)<br/>nodeSelector tenantry.io/compute-pool == 'shared-general'<br/>(Dedicated: workspaces.tenantry.io/ws-01jxyz == 'true';<br/>trước M8: all())<br/>vxlanMode CrossSubnet, natOutgoing true"]
+    NSA["Namespace acme-solar-frontend<br/>annotation cni.projectcalico.org/ipv4pools = ['acme-solar']<br/>(metadata managed trong Tenant rules,<br/>tenant sửa thì Capsule đặt lại)"]
     POD["Pod nhận IP trong 10.240.64.0/24<br/>annotation Calico ở mức Pod bị VAP tenantry-tenant-pod-network chặn"]
     CRN --> POOL
     CRN --> NSA
@@ -331,9 +331,10 @@ Quy tắc:
 
 - **Dải địa chỉ.** `clusters.reserved_cidrs` (Admin nhập khi đăng ký Cluster) giữ Pod CIDR mặc định của Calico, Service CIDR và Node CIDR; lab: `192.168.0.0/16`, `10.96.0.0/12`. NetworkPool của một Cluster không được overlap nhau và không overlap `reserved_cidrs`; service kiểm khi tạo pool (M5). Seed tạo `onboarding-pod-network` là `10.240.0.0/18`, chừa chỗ cho pool riêng của Organization (`10.240.64.0/18`, ...).
 - **kube-proxy nhận Pod theo interface, không theo CIDR.** Lab: kubeadm `podSubnet` và kube-proxy `clusterCIDR` = `192.168.0.0/16`, chế độ iptables. kube-proxy SNAT mọi gói tới Service từ IP ngoài `clusterCIDR`; Pod tenant mang IP `10.240.x.x` nên gọi Service sang Pod ở node khác sẽ bị SNAT thành IP node, và `tenant-allow-same-workspace` (mục 6) ở node đích từ chối. Vì vậy đầu M9, trước khi có IPPool tenant, ConfigMap `kube-proxy` đặt `detectLocalMode: InterfaceNamePrefix`, `detectLocal.interfaceNamePrefix: cali` (script trong `deploy/cluster`); `cluster-verify` từ M9 có test gọi Service trong một Workspace giữa hai node. Không chọn cách đổi Pod CIDR của cả cụm sang `10.x`: phải sửa `podSubnet`, `--cluster-cidr` của controller-manager, tạo lại pool mặc định và khởi động lại mọi Pod hệ thống để đổi IP, trong khi `clusterCIDR` vẫn chỉ nhận một dải IPv4 nên mọi NetworkPool về sau buộc phải nằm trong dải đó. Nhận theo interface không đổi IP Pod nào và không giới hạn dải của NetworkPool; pool `192.168.0.0/16` chỉ cấp IP cho Pod hệ thống, không chiếm chỗ của tenant.
-- **Annotation Calico ở mức Pod.** Calico ưu tiên annotation của Pod hơn của Namespace, và pool `Manual` cấp cho bất kỳ ai xin đúng tên. ValidatingAdmissionPolicy `tenantry-tenant-pod-network` (chart operator, M9) từ chối Pod do user tenant tạo trong Namespace có label `capsule.clastix.io/tenant` nếu mang annotation `cni.projectcalico.org/ipv4pools`, `ipv6pools`, `ipAddrs`, `ipAddrsNoIpam` hoặc `floatingIPs`. Tenant `namespaceOptions.forbiddenAnnotations` gồm `cni.projectcalico.org/*` và `scheduler.alpha.kubernetes.io/{node-selector,defaultTolerations,tolerationsWhitelist}`.
+- **Annotation Calico ở mức Pod.** Calico ưu tiên annotation của Pod hơn của Namespace, và pool `Manual` cấp cho bất kỳ ai xin đúng tên. ValidatingAdmissionPolicy `tenantry-tenant-pod-network` (chart operator, M9) từ chối Pod do user tenant tạo trong Namespace có label `capsule.clastix.io/tenant` nếu mang annotation `cni.projectcalico.org/ipv4pools`, `ipv6pools`, `ipAddrs`, `ipAddrsNoIpam` hoặc `floatingIPs`. Ở mức Namespace, M8 dùng rule deny metadata của Capsule cho `cni.projectcalico.org/ipv4pools` và `ipv6pools`; M9 đổi `ipv4pools` thành metadata managed trỏ vào IPPool của Workspace. Không dùng `namespaceOptions.forbiddenAnnotations`: đã thử trên lab, nó từ chối cả annotation do chính Capsule gắn theo metadata managed, nên Namespace Dedicated không tạo được.
 - **Node selector của IPPool.** Theo mode từ M8; Workspace tạo khi M9 đã có mà M8 chưa có thì IPPool dùng `nodeSelector: all()`, M8 đổi sang selector theo mode.
-- **blockSize.** `blockSize 26` với `/24` cho 4 block. Lab để IPAMConfig `strictAffinity: false`, nên khi node không lấy thêm được block, Calico cho mượn địa chỉ trong block của node khác: Workspace Shared trên nhiều node hơn số block không hết IP sớm.
+- **blockSize.** `blockSize 26` với `/24` cho 4 block; CIDR nhỏ hơn `/26` (`/27`, `/28`) thì `blockSize` bằng prefix của CIDR, vì Calico không cho block lớn hơn pool. Lab để IPAMConfig `strictAffinity: false`, nên khi node không lấy thêm được block, Calico cho mượn địa chỉ trong block của node khác: Workspace Shared trên nhiều node hơn số block không hết IP sớm.
+- **Xóa IPPool và IP rò.** Calico v3.32 không serve `workloadendpoints` qua API server, nên finalizer (IMPLEMENTATION-PLAN §4.3 bước 5) đếm địa chỉ đang cấp trong các `IPAMBlock` thuộc CIDR. Kẹt quá ngưỡng thì `BlockedByFinalizer` với message nêu CIDR, block và số địa chỉ còn cấp. `:force` không bỏ qua bước này, để CIDR không quay lại pool khi Calico còn giữ địa chỉ. Admin gỡ tay bằng `calicoctl` (cùng version Calico, `DATASTORE_TYPE=kubernetes`, kubeconfig admin): `calicoctl ipam show --show-blocks` xem địa chỉ còn cấp; `calicoctl ipam check --show-problem-ips -o report.json` liệt kê IP không còn workload (chạy hai lần cách nhau một lúc để chỉ lấy IP rò thật); `calicoctl ipam release --from-report=report.json` hoặc `--ip=<IP>`. Finalizer tự đi tiếp. Đã chạy `show`/`check` trên lab ở M9; `release` chưa thử vì không có IP rò thật.
 - **Egress.** `natOutgoing: true` nghĩa là egress Internet được SNAT; khớp với rule egress Internet ở mục 6 (MVP cho mọi Workspace).
 
 ---
@@ -373,7 +374,7 @@ flowchart LR
   class META deny;
 ```
 
-Bộ rule replicate (kế thừa `manifests/tenant-resources.yaml`, mở rộng theo plan 7.4), tất cả qua `GlobalTenantResource`/`TenantResource` với `resyncPeriod` để controller restore khi bị xóa tay:
+Bộ rule replicate (kế thừa `manifests/tenant-resources.yaml`, mở rộng theo plan 7.4), tất cả qua `GlobalTenantResource` với `resyncPeriod` để controller restore khi bị xóa tay:
 
 | # | NetworkPolicy | Nội dung | Nguồn label |
 |---|---|---|---|
@@ -385,6 +386,8 @@ Bộ rule replicate (kế thừa `manifests/tenant-resources.yaml`, mở rộng 
 | 6 | (ẩn trong #5) deny metadata | `169.254.169.254/32` nằm trong `except` nên không có rule nào cho phép | — |
 
 Nguyên tắc "không tin label tenant tự sửa": mọi selector chỉ dùng `capsule.clastix.io/tenant` (Capsule set), `kubernetes.io/metadata.name` (Kubernetes set) hoặc label trong namespace system mà tenant không có quyền — không dùng Pod label do user tự đặt.
+
+**Namespace mới chưa có NetworkPolicy.** Replication của `GlobalTenantResource` tới Namespace mới sau vài giây (lab M9: 4–14s với Namespace tạo bằng kubectl, cận trên là `resyncPeriod`). Để Pod không chạy chưa cô lập trong khoảng đó, ValidatingAdmissionPolicy `tenantry-tenant-network-ready` (chart operator, M9) từ chối tạo Pod trong Namespace tenant khi Namespace chưa có NetworkPolicy `tenant-default-deny`: param là chính NetworkPolicy đó trong Namespace của request, `parameterNotFoundAction: Deny`, áp cho mọi caller (cả ReplicaSet controller); Deployment tự thử lại nên chỉ chậm vài giây. Binding chọn Namespace có label `capsule.clastix.io/tenant` và `tenantry.io/network=true`; label sau là metadata managed của Tenant, chỉ gắn khi Workspace có `spec.network`, vì apiserver tìm param trước khi xét `matchConditions` nên không lọc theo annotation được, và Workspace không có network thì không có baseline để chờ. Khi chưa có param, apiserver trả `422 Invalid` với message cố định (`... failed to configure binding: no params found for policy binding with Deny parameterNotFoundAction`), không tùy chỉnh được; tên policy trong message là gợi ý cho user, portal và docs cho user giải thích lỗi này. Đo trên lab (M9): Namespace tạo bằng kubectl rồi apply Deployment ngay, ReplicaSet bị từ chối 5 lần, Deployment `Available` sau khoảng 6s mà không cần ai can thiệp; Pod đầu tiên đã nằm sau `tenant-default-deny`, và vì mọi NetworkPolicy khác chỉ là allow, gác theo `tenant-default-deny` là fail-closed (lúc đó Pod chỉ có thể chặt hơn, không lỏng hơn).
 
 Ingress của Water không trỏ được sang Service của Solar: Ingress chỉ tham chiếu Service cùng Namespace, và Ingress do controller tạo đúng Namespace của Route — không cần rule mạng riêng, nhưng phải có test.
 
@@ -518,16 +521,14 @@ flowchart LR
   U1 -->|"Bearer token"| PX
   U2 -->|"Bearer token"| HL
   HL -->|"Bearer token của user<br/>HTTPS qua Traefik"| PX
-  PX -->|"forward token, lọc response"| API
+  PX -->|"TokenReview token của user;<br/>request thường: token SA của Proxy + Impersonate-User/Group;<br/>list được lọc: SA của Proxy + labelSelector, không impersonate;<br/>Self*Review: token của user"| API
   API --> RBAC
   U3 -->|"session cookie"| PAPI
   PAPI -. "không bao giờ gọi kube-apiserver bằng token user;<br/>Provisioning Worker dùng SA scoped chỉ trên CRD tenantry.io" .-> API
 
   subgraph FILTER["Capsule Proxy lọc (cluster-scoped LIST)"]
     F1["Namespace: chỉ Namespace của Tenant user sở hữu/được bind"]
-    F2["Node: theo Tenant.spec.nodeSelector<br/>(Shared: không grant List → rỗng; Dedicated: node membership)"]
-    F3["StorageClass: theo allow-list của Tenant"]
-    F4["PersistentVolume, PriorityClass, RuntimeClass: theo Tenant"]
+    F2["Node, StorageClass, PV, PriorityClass, RuntimeClass, metrics node:<br/>gate ProxyClusterScoped, không GlobalProxySettings<br/>→ LIST rỗng, GET 403"]
     F5["Namespaced resource: không lọc, RBAC thuần quyết định"]
   end
   PX --- FILTER
@@ -544,9 +545,15 @@ kube-apiserver dùng `sub` + prefix `oidc:` cho username và group, audience `[k
 
 Capsule Proxy chỉ có một endpoint, `kube-a.tenantry.site`, cho cả kubectl và Headlamp. Headlamp không gọi thẳng Service của Proxy được: nó dùng cấu hình in-cluster của client-go, vốn luôn nói HTTPS, còn Proxy chạy HTTP phía sau Traefik (mục 7). Để request không đi vòng ra NAT public rồi quay lại, Pod Headlamp có `hostAliases` trỏ `kube-a.tenantry.site` về IP nội bộ của node chạy Traefik. Hệ quả: Headlamp phụ thuộc Traefik, và đổi node ingress thì phải cài lại Headlamp để cập nhật IP đó.
 
-**Điểm cần review**
+**Tài nguyên cluster-scoped qua Proxy (đo ở M11).** Lab chạy capsule-proxy 0.15.3 với `--feature-gates=ProxyClusterScoped=true` (`deploy/cluster/values/capsule-proxy.yaml`): mọi tài nguyên cluster-scoped chỉ trả object được `GlobalProxySettings` cấp, mà Tenantry không tạo cái nào. Lý do bật: module node cũ của bản mặc định lọc Node theo `nodeSelector` của Tenant mà không kiểm `proxySettings`, và đọc bằng ServiceAccount của Proxy, nên tenant đọc được Node của pool (issue công khai projectcapsule/capsule-proxy#1158, 2026-11-23); đã đo trên lab trước khi bật (`docs/report/upstream-issue-capsule-proxy-nodes.md`). Hệ quả:
+- LIST Node trả rỗng; GET Node, `/status`, `/proxy`, watch Node và `metrics.k8s.io` nodes trả 403. Dedicated cũng không `kubectl get nodes` được; portal hiển thị node và capacity. Trang Nodes của Headlamp rỗng hoặc báo thiếu quyền.
+- StorageClass qua Proxy trả rỗng (vốn đã không theo allow-list của Tenant); portal hiển thị allow-list StorageClass của Workspace.
+- Gate còn Alpha: lúc khởi động Proxy đọc API discovery, APIService nào không Available (metrics-server, `calico-api`) thì Proxy thoát và CrashLoop tới khi APIService lên lại. `cluster-verify` có check "every APIService is Available". Runbook: Proxy CrashLoop → `kubectl get apiservice`, sửa APIService đang không Available. Xem lại gate mỗi lần nâng capsule-proxy.
+- `--oidc-username-claim` không dùng trên đường BearerToken (Proxy lấy user từ TokenReview, tức `oidc:<sub>` như apiserver); chart luôn render cờ này nên đặt `sub` cho khớp nghĩa.
 
-- Với Shared mode "không grant Node List" (plan 6.2) nhưng Proxy vẫn lọc theo nodeSelector: MVP không cấp Node List cho Shared, trang Nodes của Headlamp báo thiếu quyền; kiểm trên lab ở M11.
+**Proxy gọi apiserver thế nào (đọc mã nguồn capsule-proxy 0.15.3, chưa kiểm bằng audit log).** Proxy xác định người gọi bằng TokenReview trên token của user. Request thường đi bằng token ServiceAccount của Proxy kèm `Impersonate-User`/`Impersonate-Group`, nên RBAC và admission vẫn áp theo user. List được lọc (Namespace, tài nguyên cluster-scoped) đi bằng ServiceAccount của Proxy kèm labelSelector và không impersonate, nên đúng hay sai chỉ nhờ selector. SelfSubjectAccessReview/RulesReview đi bằng token của user. ClusterRole của Proxy (chart upstream) có get/list/watch trên mọi tài nguyên và impersonate không giới hạn tên, tức ngang cluster-admin; đây là bản chất của mô hình impersonation (`docs/report/known-limitations.md`).
+
+**Namespace qua Proxy.** Lab chạy `--enable-reflector=false`, nên Proxy chỉ liệt kê Namespace của Tenant cho owner và cho subject của một `ProxySetting` nằm trong một Namespace của Tenant; RoleBinding không làm Namespace hiện ra. Sub-reconciler `proxyaccess` đặt `ProxySetting` tên `tenantry` ở Namespace đầu tiên (theo tên) của Tenant, ns đó bị xóa thì chuyển sang ns khác; subjects là các group Developer/Viewer của Workspace và ServiceAccount probe. Phần quyền tài nguyên cluster trong ProxySetting bị Proxy bỏ qua. Owner (admin trong ns) sửa hoặc thêm được ProxySetting; vì Node đã chặn, việc đó chỉ lộ tên Namespace của chính Tenant.
 
 ---
 
@@ -587,7 +594,7 @@ flowchart LR
 
   subgraph TENANT["Tenant acme-solar (Workspace Controller render)"]
     TSC["storageClasses.allowed [standard]<br/>(Capsule từ chối PVC với class khác)"]
-    RP["Tenant acme-solar resourceQuotas scope Tenant<br/>hard.requests.storage 100Gi chung mọi Namespace<br/>+ persistentvolumeclaims (object count, tùy chọn)"]
+    RP["Tenant acme-solar rules[].quota → GlobalResourceQuota<br/>hard.requests.storage 100Gi chung mọi Namespace<br/>+ persistentvolumeclaims (object count, tùy chọn)"]
     WSA --> TSC
     WSA --> RP
   end
@@ -619,7 +626,7 @@ flowchart LR
 
 Quota storage là quota chung của cả Workspace (`PRODUCT-PLAN.md` mục 5.4): PVC ở Namespace nào cũng dùng phần còn trống của Workspace.
 
-Lifecycle khi xóa Workspace (plan 17.4): xóa Namespace → PVC bị xóa theo → `reclaimPolicy Delete` → driver xóa subdir (`onDelete: delete`, không archive, để "xóa hết" đúng nghĩa và khớp cảnh báo UI). PVC kẹt finalizer (`kubernetes.io/pvc-protection` khi Pod còn dùng, hoặc NFS server không phản hồi) → Operation `Blocked`, retry hoặc Platform Admin `:force`.
+Lifecycle khi xóa Workspace (plan 17.4): xóa Namespace → PVC bị xóa theo → `reclaimPolicy Delete` → driver xóa subdir (`onDelete: delete`, không archive, để "xóa hết" đúng nghĩa và khớp cảnh báo UI). Trong Namespace tenant, finalizer của PVC không giữ được việc xóa: controller `namespace-cleanup` của Capsule 0.15.2 gỡ chúng khoảng 10 giây sau khi Namespace Terminating và không còn Pod (IMPLEMENTATION-PLAN §4.3 bước 3). Thứ giữ được là Pod kẹt (finalizer trên Pod, node mất, NFS không phản hồi khi unmount) → Operation `Blocked`, retry hoặc Platform Admin `:force`.
 
 **Điểm cần review**
 

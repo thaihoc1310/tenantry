@@ -44,6 +44,10 @@ api:
 worker:
   provisioning:
     replicas: 1        # more are safe (SKIP LOCKED) but not needed
+    # The cluster this chart runs on, as registered (its events only are
+    # delivered here); its ServiceAccount may touch the tenantry.io CRs only.
+    clusterId: ""      # default: seed.clusterId
+    operationTimeout: 10m  # a delivered operation not Ready by then is Failed
     resources:
       requests: { cpu: 20m, memory: 64Mi }
       limits: { memory: 256Mi }
@@ -81,3 +85,17 @@ seed:
   appsDomain: ""      # tenant Routes: <name>-<workspace>.<appsDomain>
   networkCIDR: 10.240.0.0/18
   storageClass: standard
+  # Ranges the cluster already uses, which network pools may not overlap:
+  # the Pod CIDR (Calico's default pool) and the Service CIDR.
+  reservedCidrs: []
+  # The cluster's nodes, written once (from M6 the operator reports them),
+  # each as name=,kind=ControlPlane|System|Worker,cpu=,memory=,pods=,
+  # ready=,schedulable=,pool= (deploy/cluster/deploy.sh reads them from the
+  # cluster).
+  nodes: []
+
+# /metrics of the API and the workers, on a port of their own (PRODUCT-PLAN
+# §21.2), behind the Services tenantry-<component>-metrics.
+metrics:
+  enabled: true
+  port: 9090

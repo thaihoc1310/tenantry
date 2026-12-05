@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"path"
@@ -22,40 +23,232 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for AdminClusterStatus.
+const (
+	AdminClusterStatusMaintenance AdminClusterStatus = "Maintenance"
+	AdminClusterStatusReady       AdminClusterStatus = "Ready"
+	AdminClusterStatusRegistered  AdminClusterStatus = "Registered"
+	AdminClusterStatusUnavailable AdminClusterStatus = "Unavailable"
+)
+
+// Valid indicates whether the value is a known member of the AdminClusterStatus enum.
+func (e AdminClusterStatus) Valid() bool {
+	switch e {
+	case AdminClusterStatusMaintenance:
+		return true
+	case AdminClusterStatusReady:
+		return true
+	case AdminClusterStatusRegistered:
+		return true
+	case AdminClusterStatusUnavailable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AdminUserStatus.
+const (
+	AdminUserStatusActive   AdminUserStatus = "Active"
+	AdminUserStatusDisabled AdminUserStatus = "Disabled"
+)
+
+// Valid indicates whether the value is a known member of the AdminUserStatus enum.
+func (e AdminUserStatus) Valid() bool {
+	switch e {
+	case AdminUserStatusActive:
+		return true
+	case AdminUserStatusDisabled:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ClusterNodeKind.
+const (
+	ControlPlane ClusterNodeKind = "ControlPlane"
+	System       ClusterNodeKind = "System"
+	Worker       ClusterNodeKind = "Worker"
+)
+
+// Valid indicates whether the value is a known member of the ClusterNodeKind enum.
+func (e ClusterNodeKind) Valid() bool {
+	switch e {
+	case ControlPlane:
+		return true
+	case System:
+		return true
+	case Worker:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ClusterPatchStatus.
+const (
+	ClusterPatchStatusMaintenance ClusterPatchStatus = "Maintenance"
+	ClusterPatchStatusReady       ClusterPatchStatus = "Ready"
+	ClusterPatchStatusRegistered  ClusterPatchStatus = "Registered"
+	ClusterPatchStatusUnavailable ClusterPatchStatus = "Unavailable"
+)
+
+// Valid indicates whether the value is a known member of the ClusterPatchStatus enum.
+func (e ClusterPatchStatus) Valid() bool {
+	switch e {
+	case ClusterPatchStatusMaintenance:
+		return true
+	case ClusterPatchStatusReady:
+		return true
+	case ClusterPatchStatusRegistered:
+		return true
+	case ClusterPatchStatusUnavailable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ComputeOptionsItemsMode.
+const (
+	ComputeOptionsItemsModeDedicated ComputeOptionsItemsMode = "Dedicated"
+	ComputeOptionsItemsModeShared    ComputeOptionsItemsMode = "Shared"
+)
+
+// Valid indicates whether the value is a known member of the ComputeOptionsItemsMode enum.
+func (e ComputeOptionsItemsMode) Valid() bool {
+	switch e {
+	case ComputeOptionsItemsModeDedicated:
+		return true
+	case ComputeOptionsItemsModeShared:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DedicatedNodeCapacityState.
+const (
+	DedicatedNodeCapacityStateAvailable          DedicatedNodeCapacityState = "Available"
+	DedicatedNodeCapacityStateFullyAllocated     DedicatedNodeCapacityState = "FullyAllocated"
+	DedicatedNodeCapacityStateOvercommitted      DedicatedNodeCapacityState = "Overcommitted"
+	DedicatedNodeCapacityStatePartiallyAllocated DedicatedNodeCapacityState = "PartiallyAllocated"
+)
+
+// Valid indicates whether the value is a known member of the DedicatedNodeCapacityState enum.
+func (e DedicatedNodeCapacityState) Valid() bool {
+	switch e {
+	case DedicatedNodeCapacityStateAvailable:
+		return true
+	case DedicatedNodeCapacityStateFullyAllocated:
+		return true
+	case DedicatedNodeCapacityStateOvercommitted:
+		return true
+	case DedicatedNodeCapacityStatePartiallyAllocated:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DedicatedNodeNodeState.
+const (
+	DedicatedNodeNodeStateCordoned DedicatedNodeNodeState = "Cordoned"
+	DedicatedNodeNodeStateNotReady DedicatedNodeNodeState = "NotReady"
+	DedicatedNodeNodeStateReady    DedicatedNodeNodeState = "Ready"
+)
+
+// Valid indicates whether the value is a known member of the DedicatedNodeNodeState enum.
+func (e DedicatedNodeNodeState) Valid() bool {
+	switch e {
+	case DedicatedNodeNodeStateCordoned:
+		return true
+	case DedicatedNodeNodeStateNotReady:
+		return true
+	case DedicatedNodeNodeStateReady:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ErrorCode.
 const (
-	CLUSTERNOTREADY         ErrorCode = "CLUSTER_NOT_READY"
-	CONFLICT                ErrorCode = "CONFLICT"
-	ENTITLEMENTEXCEEDED     ErrorCode = "ENTITLEMENT_EXCEEDED"
-	FORBIDDEN               ErrorCode = "FORBIDDEN"
-	IDEMPOTENCYKEYREUSED    ErrorCode = "IDEMPOTENCY_KEY_REUSED"
-	INTERNAL                ErrorCode = "INTERNAL"
-	INVITATIONEMAILMISMATCH ErrorCode = "INVITATION_EMAIL_MISMATCH"
-	INVITATIONINVALID       ErrorCode = "INVITATION_INVALID"
-	LEAVENOTALLOWED         ErrorCode = "LEAVE_NOT_ALLOWED"
-	METHODNOTALLOWED        ErrorCode = "METHOD_NOT_ALLOWED"
-	NOTFOUND                ErrorCode = "NOT_FOUND"
-	ORGNOTACTIVE            ErrorCode = "ORG_NOT_ACTIVE"
-	ORGREQUESTPENDING       ErrorCode = "ORG_REQUEST_PENDING"
-	RATELIMITED             ErrorCode = "RATE_LIMITED"
-	RECIPIENTNOTORGADMIN    ErrorCode = "RECIPIENT_NOT_ORG_ADMIN"
-	SLUGTAKEN               ErrorCode = "SLUG_TAKEN"
-	TRANSFERINVALID         ErrorCode = "TRANSFER_INVALID"
-	TRANSFERNOTALLOWED      ErrorCode = "TRANSFER_NOT_ALLOWED"
-	UNAUTHENTICATED         ErrorCode = "UNAUTHENTICATED"
-	VALIDATIONFAILED        ErrorCode = "VALIDATION_FAILED"
+	CIDROUTSIDEALLOWEDPOOL            ErrorCode = "CIDR_OUTSIDE_ALLOWED_POOL"
+	CIDROVERLAP                       ErrorCode = "CIDR_OVERLAP"
+	CLUSTERGRANTBELOWALLOCATION       ErrorCode = "CLUSTER_GRANT_BELOW_ALLOCATION"
+	CLUSTERGRANTQUOTAEXCEEDED         ErrorCode = "CLUSTER_GRANT_QUOTA_EXCEEDED"
+	CLUSTERNOTGRANTED                 ErrorCode = "CLUSTER_NOT_GRANTED"
+	CLUSTERNOTREADY                   ErrorCode = "CLUSTER_NOT_READY"
+	COMPUTEPOOLCAPACITYEXCEEDED       ErrorCode = "COMPUTE_POOL_CAPACITY_EXCEEDED"
+	CONFLICT                          ErrorCode = "CONFLICT"
+	DEDICATEDNODEINSUFFICIENTCAPACITY ErrorCode = "DEDICATED_NODE_INSUFFICIENT_CAPACITY"
+	DEDICATEDNODENOTGRANTED           ErrorCode = "DEDICATED_NODE_NOT_GRANTED"
+	DEDICATEDNODENOTREADY             ErrorCode = "DEDICATED_NODE_NOT_READY"
+	ENTITLEMENTBELOWUSAGE             ErrorCode = "ENTITLEMENT_BELOW_USAGE"
+	ENTITLEMENTEXCEEDED               ErrorCode = "ENTITLEMENT_EXCEEDED"
+	FORBIDDEN                         ErrorCode = "FORBIDDEN"
+	GROUPSYNCPENDING                  ErrorCode = "GROUP_SYNC_PENDING"
+	IDEMPOTENCYKEYREUSED              ErrorCode = "IDEMPOTENCY_KEY_REUSED"
+	INTERNAL                          ErrorCode = "INTERNAL"
+	INVITATIONEMAILMISMATCH           ErrorCode = "INVITATION_EMAIL_MISMATCH"
+	INVITATIONINVALID                 ErrorCode = "INVITATION_INVALID"
+	LASTOWNERBINDING                  ErrorCode = "LAST_OWNER_BINDING"
+	LEAVENOTALLOWED                   ErrorCode = "LEAVE_NOT_ALLOWED"
+	METHODNOTALLOWED                  ErrorCode = "METHOD_NOT_ALLOWED"
+	NETWORKPOOLEXHAUSTED              ErrorCode = "NETWORK_POOL_EXHAUSTED"
+	NOTFOUND                          ErrorCode = "NOT_FOUND"
+	ORGANIZATIONNOTEMPTY              ErrorCode = "ORGANIZATION_NOT_EMPTY"
+	ORGNOTACTIVE                      ErrorCode = "ORG_NOT_ACTIVE"
+	ORGREQUESTPENDING                 ErrorCode = "ORG_REQUEST_PENDING"
+	OWNERUSERNOTFOUND                 ErrorCode = "OWNER_USER_NOT_FOUND"
+	RATELIMITED                       ErrorCode = "RATE_LIMITED"
+	RECIPIENTNOTORGADMIN              ErrorCode = "RECIPIENT_NOT_ORG_ADMIN"
+	ROUTEHOSTNAMETAKEN                ErrorCode = "ROUTE_HOSTNAME_TAKEN"
+	ROUTEQUOTAEXCEEDED                ErrorCode = "ROUTE_QUOTA_EXCEEDED"
+	SERVICEBUSY                       ErrorCode = "SERVICE_BUSY"
+	SLUGTAKEN                         ErrorCode = "SLUG_TAKEN"
+	TRANSFERINVALID                   ErrorCode = "TRANSFER_INVALID"
+	TRANSFERNOTALLOWED                ErrorCode = "TRANSFER_NOT_ALLOWED"
+	UNAUTHENTICATED                   ErrorCode = "UNAUTHENTICATED"
+	VALIDATIONFAILED                  ErrorCode = "VALIDATION_FAILED"
+	WORKSPACENOTREADY                 ErrorCode = "WORKSPACE_NOT_READY"
+	WORKSPACEQUOTABELOWUSAGE          ErrorCode = "WORKSPACE_QUOTA_BELOW_USAGE"
 )
 
 // Valid indicates whether the value is a known member of the ErrorCode enum.
 func (e ErrorCode) Valid() bool {
 	switch e {
+	case CIDROUTSIDEALLOWEDPOOL:
+		return true
+	case CIDROVERLAP:
+		return true
+	case CLUSTERGRANTBELOWALLOCATION:
+		return true
+	case CLUSTERGRANTQUOTAEXCEEDED:
+		return true
+	case CLUSTERNOTGRANTED:
+		return true
 	case CLUSTERNOTREADY:
 		return true
+	case COMPUTEPOOLCAPACITYEXCEEDED:
+		return true
 	case CONFLICT:
+		return true
+	case DEDICATEDNODEINSUFFICIENTCAPACITY:
+		return true
+	case DEDICATEDNODENOTGRANTED:
+		return true
+	case DEDICATEDNODENOTREADY:
+		return true
+	case ENTITLEMENTBELOWUSAGE:
 		return true
 	case ENTITLEMENTEXCEEDED:
 		return true
 	case FORBIDDEN:
+		return true
+	case GROUPSYNCPENDING:
 		return true
 	case IDEMPOTENCYKEYREUSED:
 		return true
@@ -65,19 +258,33 @@ func (e ErrorCode) Valid() bool {
 		return true
 	case INVITATIONINVALID:
 		return true
+	case LASTOWNERBINDING:
+		return true
 	case LEAVENOTALLOWED:
 		return true
 	case METHODNOTALLOWED:
 		return true
+	case NETWORKPOOLEXHAUSTED:
+		return true
 	case NOTFOUND:
+		return true
+	case ORGANIZATIONNOTEMPTY:
 		return true
 	case ORGNOTACTIVE:
 		return true
 	case ORGREQUESTPENDING:
 		return true
+	case OWNERUSERNOTFOUND:
+		return true
 	case RATELIMITED:
 		return true
 	case RECIPIENTNOTORGADMIN:
+		return true
+	case ROUTEHOSTNAMETAKEN:
+		return true
+	case ROUTEQUOTAEXCEEDED:
+		return true
+	case SERVICEBUSY:
 		return true
 	case SLUGTAKEN:
 		return true
@@ -88,6 +295,52 @@ func (e ErrorCode) Valid() bool {
 	case UNAUTHENTICATED:
 		return true
 	case VALIDATIONFAILED:
+		return true
+	case WORKSPACENOTREADY:
+		return true
+	case WORKSPACEQUOTABELOWUSAGE:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for HealthClusterStatus.
+const (
+	HealthClusterStatusMaintenance HealthClusterStatus = "Maintenance"
+	HealthClusterStatusReady       HealthClusterStatus = "Ready"
+	HealthClusterStatusRegistered  HealthClusterStatus = "Registered"
+	HealthClusterStatusUnavailable HealthClusterStatus = "Unavailable"
+)
+
+// Valid indicates whether the value is a known member of the HealthClusterStatus enum.
+func (e HealthClusterStatus) Valid() bool {
+	switch e {
+	case HealthClusterStatusMaintenance:
+		return true
+	case HealthClusterStatusReady:
+		return true
+	case HealthClusterStatusRegistered:
+		return true
+	case HealthClusterStatusUnavailable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for HealthComponentState.
+const (
+	Ok   HealthComponentState = "ok"
+	Warn HealthComponentState = "warn"
+)
+
+// Valid indicates whether the value is a known member of the HealthComponentState enum.
+func (e HealthComponentState) Valid() bool {
+	switch e {
+	case Ok:
+		return true
+	case Warn:
 		return true
 	default:
 		return false
@@ -130,6 +383,27 @@ func (e InvitationRole) Valid() bool {
 	}
 }
 
+// Defines values for NetworkBlockState.
+const (
+	NetworkBlockStateAllocated   NetworkBlockState = "Allocated"
+	NetworkBlockStateQuarantined NetworkBlockState = "Quarantined"
+	NetworkBlockStateReleasing   NetworkBlockState = "Releasing"
+)
+
+// Valid indicates whether the value is a known member of the NetworkBlockState enum.
+func (e NetworkBlockState) Valid() bool {
+	switch e {
+	case NetworkBlockStateAllocated:
+		return true
+	case NetworkBlockStateQuarantined:
+		return true
+	case NetworkBlockStateReleasing:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for OperationState.
 const (
 	OperationStateBlocked   OperationState = "Blocked"
@@ -151,6 +425,75 @@ func (e OperationState) Valid() bool {
 	case OperationStateRunning:
 		return true
 	case OperationStateSucceeded:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for OrgClusterStatus.
+const (
+	OrgClusterStatusMaintenance OrgClusterStatus = "Maintenance"
+	OrgClusterStatusReady       OrgClusterStatus = "Ready"
+	OrgClusterStatusRegistered  OrgClusterStatus = "Registered"
+	OrgClusterStatusUnavailable OrgClusterStatus = "Unavailable"
+)
+
+// Valid indicates whether the value is a known member of the OrgClusterStatus enum.
+func (e OrgClusterStatus) Valid() bool {
+	switch e {
+	case OrgClusterStatusMaintenance:
+		return true
+	case OrgClusterStatusReady:
+		return true
+	case OrgClusterStatusRegistered:
+		return true
+	case OrgClusterStatusUnavailable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for OrgDedicatedNodeCapacityState.
+const (
+	OrgDedicatedNodeCapacityStateAvailable          OrgDedicatedNodeCapacityState = "Available"
+	OrgDedicatedNodeCapacityStateFullyAllocated     OrgDedicatedNodeCapacityState = "FullyAllocated"
+	OrgDedicatedNodeCapacityStateOvercommitted      OrgDedicatedNodeCapacityState = "Overcommitted"
+	OrgDedicatedNodeCapacityStatePartiallyAllocated OrgDedicatedNodeCapacityState = "PartiallyAllocated"
+)
+
+// Valid indicates whether the value is a known member of the OrgDedicatedNodeCapacityState enum.
+func (e OrgDedicatedNodeCapacityState) Valid() bool {
+	switch e {
+	case OrgDedicatedNodeCapacityStateAvailable:
+		return true
+	case OrgDedicatedNodeCapacityStateFullyAllocated:
+		return true
+	case OrgDedicatedNodeCapacityStateOvercommitted:
+		return true
+	case OrgDedicatedNodeCapacityStatePartiallyAllocated:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for OrgDedicatedNodeNodeState.
+const (
+	OrgDedicatedNodeNodeStateCordoned OrgDedicatedNodeNodeState = "Cordoned"
+	OrgDedicatedNodeNodeStateNotReady OrgDedicatedNodeNodeState = "NotReady"
+	OrgDedicatedNodeNodeStateReady    OrgDedicatedNodeNodeState = "Ready"
+)
+
+// Valid indicates whether the value is a known member of the OrgDedicatedNodeNodeState enum.
+func (e OrgDedicatedNodeNodeState) Valid() bool {
+	switch e {
+	case OrgDedicatedNodeNodeStateCordoned:
+		return true
+	case OrgDedicatedNodeNodeStateNotReady:
+		return true
+	case OrgDedicatedNodeNodeStateReady:
 		return true
 	default:
 		return false
@@ -238,6 +581,36 @@ func (e OwnershipTransferState) Valid() bool {
 	}
 }
 
+// Defines values for QuotaUseResource.
+const (
+	LimitsCpu       QuotaUseResource = "limitsCpu"
+	LimitsMemory    QuotaUseResource = "limitsMemory"
+	Pods            QuotaUseResource = "pods"
+	RequestsCpu     QuotaUseResource = "requestsCpu"
+	RequestsMemory  QuotaUseResource = "requestsMemory"
+	RequestsStorage QuotaUseResource = "requestsStorage"
+)
+
+// Valid indicates whether the value is a known member of the QuotaUseResource enum.
+func (e QuotaUseResource) Valid() bool {
+	switch e {
+	case LimitsCpu:
+		return true
+	case LimitsMemory:
+		return true
+	case Pods:
+		return true
+	case RequestsCpu:
+		return true
+	case RequestsMemory:
+		return true
+	case RequestsStorage:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SyncStatus.
 const (
 	SyncStatusError   SyncStatus = "Error"
@@ -259,6 +632,289 @@ func (e SyncStatus) Valid() bool {
 	}
 }
 
+// Defines values for WorkspaceComputeMode.
+const (
+	WorkspaceComputeModeDedicated WorkspaceComputeMode = "Dedicated"
+	WorkspaceComputeModeShared    WorkspaceComputeMode = "Shared"
+)
+
+// Valid indicates whether the value is a known member of the WorkspaceComputeMode enum.
+func (e WorkspaceComputeMode) Valid() bool {
+	switch e {
+	case WorkspaceComputeModeDedicated:
+		return true
+	case WorkspaceComputeModeShared:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkspaceConditionStatus.
+const (
+	WorkspaceConditionStatusFalse   WorkspaceConditionStatus = "False"
+	WorkspaceConditionStatusTrue    WorkspaceConditionStatus = "True"
+	WorkspaceConditionStatusUnknown WorkspaceConditionStatus = "Unknown"
+)
+
+// Valid indicates whether the value is a known member of the WorkspaceConditionStatus enum.
+func (e WorkspaceConditionStatus) Valid() bool {
+	switch e {
+	case WorkspaceConditionStatusFalse:
+		return true
+	case WorkspaceConditionStatusTrue:
+		return true
+	case WorkspaceConditionStatusUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkspaceNamespaceSource.
+const (
+	Kubectl WorkspaceNamespaceSource = "kubectl"
+	Portal  WorkspaceNamespaceSource = "portal"
+)
+
+// Valid indicates whether the value is a known member of the WorkspaceNamespaceSource enum.
+func (e WorkspaceNamespaceSource) Valid() bool {
+	switch e {
+	case Kubectl:
+		return true
+	case Portal:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkspaceNamespaceState.
+const (
+	WorkspaceNamespaceStateActive   WorkspaceNamespaceState = "Active"
+	WorkspaceNamespaceStateCreating WorkspaceNamespaceState = "Creating"
+	WorkspaceNamespaceStateDeleting WorkspaceNamespaceState = "Deleting"
+	WorkspaceNamespaceStateDesired  WorkspaceNamespaceState = "Desired"
+)
+
+// Valid indicates whether the value is a known member of the WorkspaceNamespaceState enum.
+func (e WorkspaceNamespaceState) Valid() bool {
+	switch e {
+	case WorkspaceNamespaceStateActive:
+		return true
+	case WorkspaceNamespaceStateCreating:
+		return true
+	case WorkspaceNamespaceStateDeleting:
+		return true
+	case WorkspaceNamespaceStateDesired:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkspaceNetworkState.
+const (
+	WorkspaceNetworkStateAllocated   WorkspaceNetworkState = "Allocated"
+	WorkspaceNetworkStateQuarantined WorkspaceNetworkState = "Quarantined"
+	WorkspaceNetworkStateReleasing   WorkspaceNetworkState = "Releasing"
+)
+
+// Valid indicates whether the value is a known member of the WorkspaceNetworkState enum.
+func (e WorkspaceNetworkState) Valid() bool {
+	switch e {
+	case WorkspaceNetworkStateAllocated:
+		return true
+	case WorkspaceNetworkStateQuarantined:
+		return true
+	case WorkspaceNetworkStateReleasing:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkspaceRole.
+const (
+	Developer   WorkspaceRole = "Developer"
+	TenantOwner WorkspaceRole = "TenantOwner"
+	Viewer      WorkspaceRole = "Viewer"
+)
+
+// Valid indicates whether the value is a known member of the WorkspaceRole enum.
+func (e WorkspaceRole) Valid() bool {
+	switch e {
+	case Developer:
+		return true
+	case TenantOwner:
+		return true
+	case Viewer:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkspaceRouteState.
+const (
+	WorkspaceRouteStateActive   WorkspaceRouteState = "Active"
+	WorkspaceRouteStateCreating WorkspaceRouteState = "Creating"
+	WorkspaceRouteStateDeleting WorkspaceRouteState = "Deleting"
+	WorkspaceRouteStateDesired  WorkspaceRouteState = "Desired"
+)
+
+// Valid indicates whether the value is a known member of the WorkspaceRouteState enum.
+func (e WorkspaceRouteState) Valid() bool {
+	switch e {
+	case WorkspaceRouteStateActive:
+		return true
+	case WorkspaceRouteStateCreating:
+		return true
+	case WorkspaceRouteStateDeleting:
+		return true
+	case WorkspaceRouteStateDesired:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkspaceState.
+const (
+	WorkspaceStateCordoned     WorkspaceState = "Cordoned"
+	WorkspaceStateDegraded     WorkspaceState = "Degraded"
+	WorkspaceStateDeleting     WorkspaceState = "Deleting"
+	WorkspaceStateFailed       WorkspaceState = "Failed"
+	WorkspaceStateProvisioning WorkspaceState = "Provisioning"
+	WorkspaceStateReady        WorkspaceState = "Ready"
+	WorkspaceStateUpdating     WorkspaceState = "Updating"
+)
+
+// Valid indicates whether the value is a known member of the WorkspaceState enum.
+func (e WorkspaceState) Valid() bool {
+	switch e {
+	case WorkspaceStateCordoned:
+		return true
+	case WorkspaceStateDegraded:
+		return true
+	case WorkspaceStateDeleting:
+		return true
+	case WorkspaceStateFailed:
+		return true
+	case WorkspaceStateProvisioning:
+		return true
+	case WorkspaceStateReady:
+		return true
+	case WorkspaceStateUpdating:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkspaceValidationValid.
+const (
+	WorkspaceValidationValidTrue WorkspaceValidationValid = true
+)
+
+// Valid indicates whether the value is a known member of the WorkspaceValidationValid enum.
+func (e WorkspaceValidationValid) Valid() bool {
+	switch e {
+	case WorkspaceValidationValidTrue:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListAdminOperationsParamsState.
+const (
+	ListAdminOperationsParamsStateBlocked   ListAdminOperationsParamsState = "Blocked"
+	ListAdminOperationsParamsStateFailed    ListAdminOperationsParamsState = "Failed"
+	ListAdminOperationsParamsStatePending   ListAdminOperationsParamsState = "Pending"
+	ListAdminOperationsParamsStateRunning   ListAdminOperationsParamsState = "Running"
+	ListAdminOperationsParamsStateSucceeded ListAdminOperationsParamsState = "Succeeded"
+)
+
+// Valid indicates whether the value is a known member of the ListAdminOperationsParamsState enum.
+func (e ListAdminOperationsParamsState) Valid() bool {
+	switch e {
+	case ListAdminOperationsParamsStateBlocked:
+		return true
+	case ListAdminOperationsParamsStateFailed:
+		return true
+	case ListAdminOperationsParamsStatePending:
+		return true
+	case ListAdminOperationsParamsStateRunning:
+		return true
+	case ListAdminOperationsParamsStateSucceeded:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListAdminUsersParamsStatus.
+const (
+	ListAdminUsersParamsStatusActive   ListAdminUsersParamsStatus = "Active"
+	ListAdminUsersParamsStatusDisabled ListAdminUsersParamsStatus = "Disabled"
+)
+
+// Valid indicates whether the value is a known member of the ListAdminUsersParamsStatus enum.
+func (e ListAdminUsersParamsStatus) Valid() bool {
+	switch e {
+	case ListAdminUsersParamsStatusActive:
+		return true
+	case ListAdminUsersParamsStatusDisabled:
+		return true
+	default:
+		return false
+	}
+}
+
+// AdminCluster defines model for AdminCluster.
+type AdminCluster struct {
+	// AppsDomain Routes are <name>-<workspace>.<appsDomain>
+	AppsDomain string `json:"appsDomain"`
+
+	// ConsoleUrl Headlamp
+	ConsoleUrl      string     `json:"consoleUrl"`
+	CreatedAt       time.Time  `json:"createdAt"`
+	DisplayName     string     `json:"displayName"`
+	Id              string     `json:"id"`
+	LastHealthCheck *time.Time `json:"lastHealthCheck,omitempty"`
+
+	// ProxyEndpoint Capsule Proxy: the server of tenant kubeconfigs
+	ProxyEndpoint string `json:"proxyEndpoint"`
+
+	// ReservedCidrs Ranges the cluster already uses (Pod, Service, node CIDRs): network pools may not overlap them.
+	ReservedCidrs []string           `json:"reservedCidrs"`
+	Status        AdminClusterStatus `json:"status"`
+}
+
+// AdminClusterStatus defines model for AdminCluster.Status.
+type AdminClusterStatus string
+
+// AdminClusterGrant defines model for AdminClusterGrant.
+type AdminClusterGrant struct {
+	ClusterGrant ClusterGrant    `json:"clusterGrant"`
+	Organization OrganizationRef `json:"organization"`
+
+	// Usage CPU, memory and pods count Shared Workspaces only; the rest count every Workspace (PRODUCT-PLAN §5.2).
+	Usage GrantUsage `json:"usage"`
+}
+
+// AdminClusterGrantList defines model for AdminClusterGrantList.
+type AdminClusterGrantList struct {
+	Items      []AdminClusterGrant `json:"items"`
+	NextCursor *string             `json:"nextCursor,omitempty"`
+}
+
+// AdminClusterList defines model for AdminClusterList.
+type AdminClusterList struct {
+	Items []AdminCluster `json:"items"`
+}
+
 // AdminOrganization defines model for AdminOrganization.
 type AdminOrganization struct {
 	CreatedAt   time.Time   `json:"createdAt"`
@@ -276,12 +932,64 @@ type AdminOrganization struct {
 	Status     OrgStatus `json:"status"`
 }
 
+// AdminOrganizationCreate defines model for AdminOrganizationCreate.
+type AdminOrganizationCreate struct {
+	// ClusterGrant What an organization may reserve on one cluster (PRODUCT-PLAN §5.2).
+	// Every pool must be on `clusterId`; a network pool must be shared or
+	// the organization's own. Shared mode is usable when `sharedPoolIds` is
+	// not empty.
+	ClusterGrant ClusterGrantInput `json:"clusterGrant"`
+	Description  *string           `json:"description,omitempty"`
+	DisplayName  string            `json:"displayName"`
+
+	// Entitlement Limits that do not depend on a cluster (PRODUCT-PLAN §5.1).
+	Entitlement Entitlement `json:"entitlement"`
+
+	// OwnerEmail Compared lowercase
+	OwnerEmail string `json:"ownerEmail"`
+	Slug       string `json:"slug"`
+}
+
+// AdminOrganizationDetail defines model for AdminOrganizationDetail.
+type AdminOrganizationDetail struct {
+	ClusterGrants []ClusterGrant `json:"clusterGrants"`
+
+	// DedicatedNodes The nodes the organization holds, on every cluster.
+	DedicatedNodes *[]DedicatedNode `json:"dedicatedNodes,omitempty"`
+
+	// Entitlement Limits that do not depend on a cluster (PRODUCT-PLAN §5.1).
+	Entitlement  *Entitlement       `json:"entitlement,omitempty"`
+	Organization AdminOrganization  `json:"organization"`
+	Usage        *OrganizationUsage `json:"usage,omitempty"`
+}
+
 // AdminOrganizationList defines model for AdminOrganizationList.
 type AdminOrganizationList struct {
 	Items []AdminOrganization `json:"items"`
 
 	// NextCursor Absent on the last page
 	NextCursor *string `json:"nextCursor,omitempty"`
+}
+
+// AdminUser defines model for AdminUser.
+type AdminUser struct {
+	CreatedAt   time.Time       `json:"createdAt"`
+	DisplayName string          `json:"displayName"`
+	Email       *string         `json:"email,omitempty"`
+	Id          string          `json:"id"`
+	Status      AdminUserStatus `json:"status"`
+
+	// SyncStatus Whether Keycloak has caught up with this row (04-state-machines §9.1).
+	SyncStatus SyncStatus `json:"syncStatus"`
+}
+
+// AdminUserStatus defines model for AdminUser.Status.
+type AdminUserStatus string
+
+// AdminUserList defines model for AdminUserList.
+type AdminUserList struct {
+	Items      []AdminUser `json:"items"`
+	NextCursor *string     `json:"nextCursor,omitempty"`
 }
 
 // AllocatedCount defines model for AllocatedCount.
@@ -330,6 +1038,37 @@ type ApprovedOrganization struct {
 	Organization AdminOrganization `json:"organization"`
 }
 
+// AuditEvent defines model for AuditEvent.
+type AuditEvent struct {
+	// Action e.g. workspace.create
+	Action string `json:"action"`
+
+	// Actor Absent when the platform acted on its own
+	Actor      *UserSummary           `json:"actor,omitempty"`
+	At         time.Time              `json:"at"`
+	Detail     map[string]interface{} `json:"detail"`
+	Id         string                 `json:"id"`
+	Result     string                 `json:"result"`
+	TargetId   string                 `json:"targetId"`
+	TargetType string                 `json:"targetType"`
+}
+
+// AuditEventList defines model for AuditEventList.
+type AuditEventList struct {
+	Items      []AuditEvent `json:"items"`
+	NextCursor *string      `json:"nextCursor,omitempty"`
+}
+
+// ClusterCreate defines model for ClusterCreate.
+type ClusterCreate struct {
+	AppsDomain    string    `json:"appsDomain"`
+	ConsoleUrl    string    `json:"consoleUrl"`
+	DisplayName   string    `json:"displayName"`
+	Id            PoolId    `json:"id"`
+	ProxyEndpoint string    `json:"proxyEndpoint"`
+	ReservedCidrs *[]string `json:"reservedCidrs,omitempty"`
+}
+
 // ClusterGrant defines model for ClusterGrant.
 type ClusterGrant struct {
 	AllowedStorageClasses []string `json:"allowedStorageClasses"`
@@ -363,26 +1102,127 @@ type ClusterGrantInput struct {
 	SharedPoolIds []PoolId       `json:"sharedPoolIds"`
 }
 
+// ClusterNode defines model for ClusterNode.
+type ClusterNode struct {
+	Allocatable  NodeCapacity     `json:"allocatable"`
+	DedicatedTo  *OrganizationRef `json:"dedicatedTo,omitempty"`
+	Kind         ClusterNodeKind  `json:"kind"`
+	Name         string           `json:"name"`
+	ObservedAt   time.Time        `json:"observedAt"`
+	Ready        bool             `json:"ready"`
+	Schedulable  bool             `json:"schedulable"`
+	SharedPoolId *string          `json:"sharedPoolId,omitempty"`
+}
+
+// ClusterNodeKind defines model for ClusterNode.Kind.
+type ClusterNodeKind string
+
+// ClusterNodeList defines model for ClusterNodeList.
+type ClusterNodeList struct {
+	Items []ClusterNode `json:"items"`
+}
+
+// ClusterPatch defines model for ClusterPatch.
+type ClusterPatch struct {
+	AppsDomain    *string             `json:"appsDomain,omitempty"`
+	ConsoleUrl    *string             `json:"consoleUrl,omitempty"`
+	DisplayName   *string             `json:"displayName,omitempty"`
+	ProxyEndpoint *string             `json:"proxyEndpoint,omitempty"`
+	ReservedCidrs *[]string           `json:"reservedCidrs,omitempty"`
+	Status        *ClusterPatchStatus `json:"status,omitempty"`
+}
+
+// ClusterPatchStatus defines model for ClusterPatch.Status.
+type ClusterPatchStatus string
+
+// ComputeOptions defines model for ComputeOptions.
+type ComputeOptions struct {
+	Items []struct {
+		Available bool                    `json:"available"`
+		Mode      ComputeOptionsItemsMode `json:"mode"`
+
+		// Reason Why the mode cannot be chosen
+		Reason *string `json:"reason,omitempty"`
+	} `json:"items"`
+}
+
+// ComputeOptionsItemsMode defines model for ComputeOptions.Items.Mode.
+type ComputeOptionsItemsMode string
+
+// ConsoleLink defines model for ConsoleLink.
+type ConsoleLink struct {
+	// Url The cluster's Headlamp, opened in the Workspace's first Namespace when it has one
+	Url string `json:"url"`
+}
+
+// DedicatedNode defines model for DedicatedNode.
+type DedicatedNode struct {
+	Allocatable   NodeCapacity               `json:"allocatable"`
+	CapacityState DedicatedNodeCapacityState `json:"capacityState"`
+	ClusterId     string                     `json:"clusterId"`
+	Id            string                     `json:"id"`
+	Name          string                     `json:"name"`
+	NodeState     DedicatedNodeNodeState     `json:"nodeState"`
+	Remaining     NodeCapacity               `json:"remaining"`
+	Reservable    NodeCapacity               `json:"reservable"`
+	Reserved      NodeCapacity               `json:"reserved"`
+	SystemReserve NodeCapacity               `json:"systemReserve"`
+}
+
+// DedicatedNodeCapacityState defines model for DedicatedNode.CapacityState.
+type DedicatedNodeCapacityState string
+
+// DedicatedNodeNodeState defines model for DedicatedNode.NodeState.
+type DedicatedNodeNodeState string
+
+// DedicatedNodeList defines model for DedicatedNodeList.
+type DedicatedNodeList struct {
+	Items []DedicatedNode `json:"items"`
+
+	// Operations On a change: a `node.grant` per node given and a `node.revoke` per node taken back, which the cluster follows
+	Operations *[]Operation `json:"operations,omitempty"`
+}
+
+// DedicatedNodesInput defines model for DedicatedNodesInput.
+type DedicatedNodesInput struct {
+	Nodes []struct {
+		Name          string       `json:"name"`
+		SystemReserve NodeCapacity `json:"systemReserve"`
+	} `json:"nodes"`
+}
+
 // Entitlement Limits that do not depend on a cluster (PRODUCT-PLAN §5.1).
 type Entitlement struct {
-	// MaxGroups Includes the three default groups.
+	// MaxGroups Includes the three default groups, so at least 3: fewer is
+	// `VALIDATION_FAILED` when approving or creating an organization,
+	// and `ENTITLEMENT_BELOW_USAGE` when changing an entitlement.
 	MaxGroups          int `json:"maxGroups"`
 	MaxMembers         int `json:"maxMembers"`
 	MaxWorkspacesTotal int `json:"maxWorkspacesTotal"`
 }
 
 // ErrorCode Stable error codes the UI switches on (IMPLEMENTATION-PLAN §3.3). Grows with the endpoints.
+// `SERVICE_BUSY` (503, any operation): no database connection was free
+// within 5 seconds; nothing was done, retry after `Retry-After` seconds.
 type ErrorCode string
 
 // ErrorResponse defines model for ErrorResponse.
 type ErrorResponse struct {
 	// Code Stable error codes the UI switches on (IMPLEMENTATION-PLAN §3.3). Grows with the endpoints.
+	// `SERVICE_BUSY` (503, any operation): no database connection was free
+	// within 5 seconds; nothing was done, retry after `Retry-After` seconds.
 	Code ErrorCode `json:"code"`
 
 	// Details Machine-readable context, e.g. the offending field or the exceeded quota.
 	Details   *map[string]interface{} `json:"details,omitempty"`
 	Message   string                  `json:"message"`
 	RequestId string                  `json:"requestId"`
+}
+
+// FreeBlocks defines model for FreeBlocks.
+type FreeBlocks struct {
+	Blocks       int `json:"blocks"`
+	PrefixLength int `json:"prefixLength"`
 }
 
 // GrantResources CPU, memory and pods bound the organization's Shared Workspaces only;
@@ -469,6 +1309,36 @@ type GroupMember struct {
 type GroupRef struct {
 	Id   string `json:"id"`
 	Name string `json:"name"`
+}
+
+// HealthCluster defines model for HealthCluster.
+type HealthCluster struct {
+	DisplayName     string              `json:"displayName"`
+	Id              string              `json:"id"`
+	LastHealthCheck *time.Time          `json:"lastHealthCheck,omitempty"`
+	Pools           []HealthPool        `json:"pools"`
+	Status          HealthClusterStatus `json:"status"`
+}
+
+// HealthClusterStatus defines model for HealthCluster.Status.
+type HealthClusterStatus string
+
+// HealthComponent defines model for HealthComponent.
+type HealthComponent struct {
+	Detail string               `json:"detail"`
+	Name   string               `json:"name"`
+	State  HealthComponentState `json:"state"`
+}
+
+// HealthComponentState defines model for HealthComponent.State.
+type HealthComponentState string
+
+// HealthPool defines model for HealthPool.
+type HealthPool struct {
+	Allocated NodeCapacity `json:"allocated"`
+	Ceiling   NodeCapacity `json:"ceiling"`
+	Id        string       `json:"id"`
+	Name      string       `json:"name"`
 }
 
 // Invitation defines model for Invitation.
@@ -579,6 +1449,80 @@ type MemberPatch struct {
 	Role InvitationRole `json:"role"`
 }
 
+// NamespaceSuffix The part after `<org>-<workspace>-`; the full name must fit 63 characters.
+type NamespaceSuffix = string
+
+// NetworkBlock defines model for NetworkBlock.
+type NetworkBlock struct {
+	Cidr  string            `json:"cidr"`
+	State NetworkBlockState `json:"state"`
+
+	// Workspace The Workspace's k8s name
+	Workspace string `json:"workspace"`
+}
+
+// NetworkBlockState defines model for NetworkBlock.State.
+type NetworkBlockState string
+
+// NetworkPool defines model for NetworkPool.
+type NetworkPool struct {
+	AllowedPrefixLengths []int    `json:"allowedPrefixLengths"`
+	Cidrs                []string `json:"cidrs"`
+	ClusterId            string   `json:"clusterId"`
+	DefaultPrefixLength  int      `json:"defaultPrefixLength"`
+	Id                   string   `json:"id"`
+	OrganizationId       *string  `json:"organizationId,omitempty"`
+}
+
+// NetworkPoolAvailability defines model for NetworkPoolAvailability.
+type NetworkPoolAvailability struct {
+	// Blocks The organization's own blocks in the pool
+	Blocks              []NetworkBlock `json:"blocks"`
+	Cidrs               []string       `json:"cidrs"`
+	DefaultPrefixLength int            `json:"defaultPrefixLength"`
+
+	// Free Free blocks at each allowed prefix length
+	Free []FreeBlocks `json:"free"`
+	Id   string       `json:"id"`
+}
+
+// NetworkPoolCreate defines model for NetworkPoolCreate.
+type NetworkPoolCreate struct {
+	AllowedPrefixLengths []int    `json:"allowedPrefixLengths"`
+	Cidrs                []string `json:"cidrs"`
+	DefaultPrefixLength  int      `json:"defaultPrefixLength"`
+	Id                   PoolId   `json:"id"`
+
+	// OrganizationId Absent: a pool any organization's grant may list
+	OrganizationId *string `json:"organizationId,omitempty"`
+}
+
+// NetworkPoolList defines model for NetworkPoolList.
+type NetworkPoolList struct {
+	Items []NetworkPool `json:"items"`
+}
+
+// NetworkPoolPatch defines model for NetworkPoolPatch.
+type NetworkPoolPatch struct {
+	AllowedPrefixLengths *[]int    `json:"allowedPrefixLengths,omitempty"`
+	Cidrs                *[]string `json:"cidrs,omitempty"`
+	DefaultPrefixLength  *int      `json:"defaultPrefixLength,omitempty"`
+}
+
+// NodeCapacity defines model for NodeCapacity.
+type NodeCapacity struct {
+	// Cpu A Kubernetes quantity, e.g. `500m` or `2` for CPU, `4Gi` for memory and storage.
+	//
+	// Example: 4Gi
+	Cpu Quantity `json:"cpu"`
+
+	// Memory A Kubernetes quantity, e.g. `500m` or `2` for CPU, `4Gi` for memory and storage.
+	//
+	// Example: 4Gi
+	Memory Quantity `json:"memory"`
+	Pods   int      `json:"pods"`
+}
+
 // Operation defines model for Operation.
 type Operation struct {
 	// CorrelationId Request id of the call that started it, for support
@@ -595,9 +1539,16 @@ type Operation struct {
 	// FinishedAt Set once Succeeded, Failed or Blocked
 	FinishedAt *time.Time `json:"finishedAt,omitempty"`
 	Id         string     `json:"id"`
-	OrgId      string     `json:"orgId"`
-	Progress   int        `json:"progress"`
-	ResourceId string     `json:"resourceId"`
+
+	// Message While Running, what the cluster reports is not done yet (its
+	// Conditions not True), e.g. a Capsule replication retried. Absent
+	// when there is nothing to say.
+	Message *string `json:"message,omitempty"`
+
+	// OrgId Absent on an operation on a cluster itself, e.g. sharedpool.update; only a Platform Admin sees those
+	OrgId      *string `json:"orgId,omitempty"`
+	Progress   int     `json:"progress"`
+	ResourceId string  `json:"resourceId"`
 
 	// ResourceType e.g. Workspace
 	ResourceType string `json:"resourceType"`
@@ -615,8 +1566,102 @@ type Operation struct {
 // Failed can be retried; Blocked needs a Platform Admin.
 type OperationState string
 
+// OperationList defines model for OperationList.
+type OperationList struct {
+	Items      []Operation `json:"items"`
+	NextCursor *string     `json:"nextCursor,omitempty"`
+}
+
+// OrgCluster A cluster as an organization sees it, without the ranges it reserves.
+type OrgCluster struct {
+	AppsDomain string `json:"appsDomain"`
+	ConsoleUrl string `json:"consoleUrl"`
+
+	// DedicatedNodes Nodes dedicated to the organization there
+	DedicatedNodes int    `json:"dedicatedNodes"`
+	DisplayName    string `json:"displayName"`
+	GrantId        string `json:"grantId"`
+	Id             string `json:"id"`
+
+	// IsDefault The organization's default cluster
+	IsDefault     bool   `json:"isDefault"`
+	ProxyEndpoint string `json:"proxyEndpoint"`
+
+	// SharedPools Shared pools the grant lists
+	SharedPools int              `json:"sharedPools"`
+	Status      OrgClusterStatus `json:"status"`
+}
+
+// OrgClusterStatus defines model for OrgCluster.Status.
+type OrgClusterStatus string
+
+// OrgClusterList defines model for OrgClusterList.
+type OrgClusterList struct {
+	Items []OrgCluster `json:"items"`
+}
+
+// OrgDedicatedNode defines model for OrgDedicatedNode.
+type OrgDedicatedNode struct {
+	CapacityState OrgDedicatedNodeCapacityState `json:"capacityState"`
+
+	// Id The node grant's id
+	Id         string                    `json:"id"`
+	Name       string                    `json:"name"`
+	NodeState  OrgDedicatedNodeNodeState `json:"nodeState"`
+	Remaining  NodeCapacity              `json:"remaining"`
+	Reservable NodeCapacity              `json:"reservable"`
+	Reserved   NodeCapacity              `json:"reserved"`
+
+	// Workspaces The organization's Workspaces holding a reservation on the node
+	Workspaces []string `json:"workspaces"`
+}
+
+// OrgDedicatedNodeCapacityState defines model for OrgDedicatedNode.CapacityState.
+type OrgDedicatedNodeCapacityState string
+
+// OrgDedicatedNodeNodeState defines model for OrgDedicatedNode.NodeState.
+type OrgDedicatedNodeNodeState string
+
+// OrgDedicatedNodeList defines model for OrgDedicatedNodeList.
+type OrgDedicatedNodeList struct {
+	Items []OrgDedicatedNode `json:"items"`
+}
+
+// OrgNetworkPool defines model for OrgNetworkPool.
+type OrgNetworkPool struct {
+	AllowedPrefixLengths []int    `json:"allowedPrefixLengths"`
+	Cidrs                []string `json:"cidrs"`
+	DefaultPrefixLength  int      `json:"defaultPrefixLength"`
+	Id                   string   `json:"id"`
+
+	// Shared Any organization's grant may list it; false: the organization's own
+	Shared bool `json:"shared"`
+}
+
+// OrgNetworkPoolList defines model for OrgNetworkPoolList.
+type OrgNetworkPoolList struct {
+	Items []OrgNetworkPool `json:"items"`
+}
+
 // OrgRole defines model for OrgRole.
 type OrgRole string
+
+// OrgSharedPool A shared pool as a summary; its nodes are not shown.
+type OrgSharedPool struct {
+	// Capacity ceiling: what all Workspaces on the pool may reserve; allocated: what they do
+	Capacity struct {
+		Allocated NodeCapacity `json:"allocated"`
+		Ceiling   NodeCapacity `json:"ceiling"`
+	} `json:"capacity"`
+	Id        string `json:"id"`
+	Name      string `json:"name"`
+	NodeCount int    `json:"nodeCount"`
+}
+
+// OrgSharedPoolList defines model for OrgSharedPoolList.
+type OrgSharedPoolList struct {
+	Items []OrgSharedPool `json:"items"`
+}
 
 // OrgStatus defines model for OrgStatus.
 type OrgStatus string
@@ -672,6 +1717,13 @@ type OrganizationPatch struct {
 	DisplayName *string `json:"displayName,omitempty"`
 }
 
+// OrganizationRef defines model for OrganizationRef.
+type OrganizationRef struct {
+	DisplayName string `json:"displayName"`
+	Id          string `json:"id"`
+	Slug        string `json:"slug"`
+}
+
 // OrganizationUsage defines model for OrganizationUsage.
 type OrganizationUsage struct {
 	ClusterGrants []GrantUsage `json:"clusterGrants"`
@@ -697,6 +1749,25 @@ type OwnershipTransfer struct {
 // OwnershipTransferState defines model for OwnershipTransfer.State.
 type OwnershipTransferState string
 
+// PlatformHealth defines model for PlatformHealth.
+type PlatformHealth struct {
+	Clusters   []HealthCluster   `json:"clusters"`
+	Components []HealthComponent `json:"components"`
+	Work       struct {
+		// OperationsNeedingAttention Failed or Blocked
+		OperationsNeedingAttention int `json:"operationsNeedingAttention"`
+
+		// OperationsRunning Pending or Running
+		OperationsRunning int `json:"operationsRunning"`
+
+		// RequestsWaiting Organization requests waiting for review
+		RequestsWaiting int `json:"requestsWaiting"`
+
+		// SyncWaiting Group, member and account changes Keycloak does not have yet
+		SyncWaiting int `json:"syncWaiting"`
+	} `json:"work"`
+}
+
 // PoolId defines model for PoolId.
 type PoolId = string
 
@@ -705,9 +1776,63 @@ type PoolId = string
 // Example: 4Gi
 type Quantity = string
 
+// QuotaUse defines model for QuotaUse.
+type QuotaUse struct {
+	Limit    string           `json:"limit"`
+	Resource QuotaUseResource `json:"resource"`
+
+	// Used A quantity; 0 until reported
+	Used string `json:"used"`
+}
+
+// QuotaUseResource defines model for QuotaUse.Resource.
+type QuotaUseResource string
+
 // Rejection defines model for Rejection.
 type Rejection struct {
 	Reason string `json:"reason"`
+}
+
+// SharedPool defines model for SharedPool.
+type SharedPool struct {
+	AllocationOvercommitRatio float32 `json:"allocationOvercommitRatio"`
+
+	// Capacity reservable = the nodes' allocatable less systemReserve per node; ceiling = ratio × reservable; allocated: what Shared Workspaces hold
+	Capacity struct {
+		Allocated  NodeCapacity `json:"allocated"`
+		Ceiling    NodeCapacity `json:"ceiling"`
+		Reservable NodeCapacity `json:"reservable"`
+	} `json:"capacity"`
+	ClusterId string   `json:"clusterId"`
+	Id        string   `json:"id"`
+	Name      string   `json:"name"`
+	Nodes     []string `json:"nodes"`
+
+	// Operation Set when the change gave the pool other nodes: the `sharedpool.update` that labels them on the cluster
+	Operation     *Operation   `json:"operation,omitempty"`
+	SystemReserve NodeCapacity `json:"systemReserve"`
+}
+
+// SharedPoolCreate defines model for SharedPoolCreate.
+type SharedPoolCreate struct {
+	AllocationOvercommitRatio float32      `json:"allocationOvercommitRatio"`
+	Id                        PoolId       `json:"id"`
+	Name                      string       `json:"name"`
+	Nodes                     []string     `json:"nodes"`
+	SystemReserve             NodeCapacity `json:"systemReserve"`
+}
+
+// SharedPoolInput defines model for SharedPoolInput.
+type SharedPoolInput struct {
+	AllocationOvercommitRatio float32      `json:"allocationOvercommitRatio"`
+	Name                      string       `json:"name"`
+	Nodes                     []string     `json:"nodes"`
+	SystemReserve             NodeCapacity `json:"systemReserve"`
+}
+
+// SharedPoolList defines model for SharedPoolList.
+type SharedPoolList struct {
+	Items []SharedPool `json:"items"`
 }
 
 // SyncStatus Whether Keycloak has caught up with this row (04-state-machines §9.1).
@@ -734,8 +1859,342 @@ type UserSummary struct {
 	Id    string  `json:"id"`
 }
 
+// Workspace defines model for Workspace.
+type Workspace struct {
+	// AppsDomain The cluster's apps domain, where the Workspace's Routes answer; on `GET /workspaces/{workspaceId}` only.
+	AppsDomain *string          `json:"appsDomain,omitempty"`
+	ClusterId  string           `json:"clusterId"`
+	Compute    WorkspaceCompute `json:"compute"`
+
+	// Conditions As the controller last reported them; empty until it has.
+	Conditions  []WorkspaceCondition `json:"conditions"`
+	CreatedAt   time.Time            `json:"createdAt"`
+	DisplayName string               `json:"displayName"`
+	Id          string               `json:"id"`
+
+	// K8sName `<org>-<slug>`: the Capsule Tenant and the prefix of its Namespaces
+	K8sName string `json:"k8sName"`
+
+	// MyRoles The caller's roles in the Workspace through their groups, on
+	// `GET /workspaces/{workspaceId}` only. The OrgOwner and OrgAdmins
+	// manage it whatever this holds (their `myRole` on the organization).
+	MyRoles *[]WorkspaceRole `json:"myRoles,omitempty"`
+
+	// Network Absent on a Workspace created before network allocations
+	Network *WorkspaceNetwork `json:"network,omitempty"`
+	OrgId   string            `json:"orgId"`
+
+	// Resources The quota every Namespace of the Workspace shares (PRODUCT-PLAN §5.4).
+	// Shared: limits at least the requests. Dedicated (M8): limits equal
+	// the requests and may be left out.
+	Resources WorkspaceResources `json:"resources"`
+
+	// Scheduling Present while some of the Workspace's Pods cannot be placed on a
+	// node; the state does not change for it (the Workspace stays
+	// Ready). Shared: the pool's nodes are full. Dedicated: the
+	// organization's node has no room.
+	Scheduling *WorkspaceScheduling `json:"scheduling,omitempty"`
+	Slug       string               `json:"slug"`
+
+	// State architecture/04-state-machines §1
+	State     WorkspaceState `json:"state"`
+	UpdatedAt time.Time      `json:"updatedAt"`
+}
+
+// WorkspaceAccepted defines model for WorkspaceAccepted.
+type WorkspaceAccepted struct {
+	Operation Operation `json:"operation"`
+	Workspace Workspace `json:"workspace"`
+}
+
+// WorkspaceBinding defines model for WorkspaceBinding.
+type WorkspaceBinding struct {
+	GroupId   string `json:"groupId"`
+	GroupName string `json:"groupName"`
+
+	// Role TenantOwner: owner of the Capsule Tenant. Developer, Viewer: tenantry:tenant-developer, tenantry:tenant-viewer (PRODUCT-PLAN §10.3)
+	Role WorkspaceRole `json:"role"`
+}
+
+// WorkspaceBindingChange defines model for WorkspaceBindingChange.
+type WorkspaceBindingChange struct {
+	// Items Every binding of the Workspace after the change
+	Items     []WorkspaceBinding `json:"items"`
+	Operation *Operation         `json:"operation,omitempty"`
+}
+
+// WorkspaceBindingInput defines model for WorkspaceBindingInput.
+type WorkspaceBindingInput struct {
+	GroupId string `json:"groupId"`
+
+	// Role TenantOwner: owner of the Capsule Tenant. Developer, Viewer: tenantry:tenant-developer, tenantry:tenant-viewer (PRODUCT-PLAN §10.3)
+	Role WorkspaceRole `json:"role"`
+}
+
+// WorkspaceBindingList defines model for WorkspaceBindingList.
+type WorkspaceBindingList struct {
+	Items []WorkspaceBinding `json:"items"`
+}
+
+// WorkspaceBindingRole defines model for WorkspaceBindingRole.
+type WorkspaceBindingRole struct {
+	// Role TenantOwner: owner of the Capsule Tenant. Developer, Viewer: tenantry:tenant-developer, tenantry:tenant-viewer (PRODUCT-PLAN §10.3)
+	Role WorkspaceRole `json:"role"`
+}
+
+// WorkspaceChange defines model for WorkspaceChange.
+type WorkspaceChange struct {
+	// Operation Set when something changed
+	Operation *Operation `json:"operation,omitempty"`
+	Workspace Workspace  `json:"workspace"`
+}
+
+// WorkspaceCompute defines model for WorkspaceCompute.
+type WorkspaceCompute struct {
+	DedicatedNodeGrantId *string              `json:"dedicatedNodeGrantId,omitempty"`
+	Mode                 WorkspaceComputeMode `json:"mode"`
+	SharedPoolId         *PoolId              `json:"sharedPoolId,omitempty"`
+}
+
+// WorkspaceComputeMode defines model for WorkspaceCompute.Mode.
+type WorkspaceComputeMode string
+
+// WorkspaceCondition defines model for WorkspaceCondition.
+type WorkspaceCondition struct {
+	LastTransitionTime *time.Time               `json:"lastTransitionTime,omitempty"`
+	Message            string                   `json:"message"`
+	Reason             string                   `json:"reason"`
+	Status             WorkspaceConditionStatus `json:"status"`
+
+	// Type e.g. CapsuleTenantReady (architecture/04 §1.2)
+	Type string `json:"type"`
+}
+
+// WorkspaceConditionStatus defines model for WorkspaceCondition.Status.
+type WorkspaceConditionStatus string
+
+// WorkspaceCreate defines model for WorkspaceCreate.
+type WorkspaceCreate struct {
+	// Bindings Groups of the organization and their role; at least one TenantOwner, each group once.
+	Bindings    []WorkspaceBindingInput `json:"bindings"`
+	ClusterId   string                  `json:"clusterId"`
+	Compute     WorkspaceCompute        `json:"compute"`
+	DisplayName string                  `json:"displayName"`
+
+	// Namespaces Namespaces to create with the Workspace, as suffixes; they count against `namespaceQuota`.
+	Namespaces *[]NamespaceSuffix `json:"namespaces,omitempty"`
+
+	// Network The Workspace's Pod address block (PRODUCT-PLAN §7.2). Left out: the
+	// grant's first network pool, its default prefix length, the first
+	// free block. `requestedCidr` (advanced) must be a free block of the pool.
+	Network *WorkspaceNetworkInput `json:"network,omitempty"`
+
+	// Resources The quota every Namespace of the Workspace shares (PRODUCT-PLAN §5.4).
+	// Shared: limits at least the requests. Dedicated (M8): limits equal
+	// the requests and may be left out.
+	Resources WorkspaceResources `json:"resources"`
+	Slug      WorkspaceSlug      `json:"slug"`
+}
+
+// WorkspaceList defines model for WorkspaceList.
+type WorkspaceList struct {
+	Items []Workspace `json:"items"`
+}
+
+// WorkspaceNamespace defines model for WorkspaceNamespace.
+type WorkspaceNamespace struct {
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Name The full name, `<org>-<workspace>-<suffix>`
+	Name   string                   `json:"name"`
+	Source WorkspaceNamespaceSource `json:"source"`
+
+	// State architecture/04-state-machines §9.2
+	State WorkspaceNamespaceState `json:"state"`
+
+	// UnschedulablePods Its Pods the scheduler cannot place (PodScheduled False, reason Unschedulable), as the controller last reported.
+	UnschedulablePods int `json:"unschedulablePods"`
+
+	// Usage What its Pods request, from its ResourceQuota (e.g. `requests.cpu`); empty until reported.
+	Usage map[string]string `json:"usage"`
+}
+
+// WorkspaceNamespaceSource defines model for WorkspaceNamespace.Source.
+type WorkspaceNamespaceSource string
+
+// WorkspaceNamespaceState architecture/04-state-machines §9.2
+type WorkspaceNamespaceState string
+
+// WorkspaceNamespaceChange defines model for WorkspaceNamespaceChange.
+type WorkspaceNamespaceChange struct {
+	Namespace WorkspaceNamespace `json:"namespace"`
+	Operation Operation          `json:"operation"`
+}
+
+// WorkspaceNamespaceInput defines model for WorkspaceNamespaceInput.
+type WorkspaceNamespaceInput struct {
+	// Name The part after `<org>-<workspace>-`; the full name must fit 63 characters.
+	Name NamespaceSuffix `json:"name"`
+}
+
+// WorkspaceNamespaceList defines model for WorkspaceNamespaceList.
+type WorkspaceNamespaceList struct {
+	Items []WorkspaceNamespace `json:"items"`
+}
+
+// WorkspaceNetwork defines model for WorkspaceNetwork.
+type WorkspaceNetwork struct {
+	Cidr          string                `json:"cidr"`
+	NetworkPoolId string                `json:"networkPoolId"`
+	State         WorkspaceNetworkState `json:"state"`
+}
+
+// WorkspaceNetworkState defines model for WorkspaceNetwork.State.
+type WorkspaceNetworkState string
+
+// WorkspaceNetworkInput The Workspace's Pod address block (PRODUCT-PLAN §7.2). Left out: the
+// grant's first network pool, its default prefix length, the first
+// free block. `requestedCidr` (advanced) must be a free block of the pool.
+type WorkspaceNetworkInput struct {
+	NetworkPoolId *PoolId `json:"networkPoolId,omitempty"`
+	PrefixLength  *int    `json:"prefixLength,omitempty"`
+	RequestedCidr *string `json:"requestedCidr,omitempty"`
+}
+
+// WorkspacePatch defines model for WorkspacePatch.
+type WorkspacePatch struct {
+	DisplayName *string `json:"displayName,omitempty"`
+
+	// Resources The quota every Namespace of the Workspace shares (PRODUCT-PLAN §5.4).
+	// Shared: limits at least the requests. Dedicated (M8): limits equal
+	// the requests and may be left out.
+	Resources *WorkspaceResources `json:"resources,omitempty"`
+}
+
+// WorkspaceResources The quota every Namespace of the Workspace shares (PRODUCT-PLAN §5.4).
+// Shared: limits at least the requests. Dedicated (M8): limits equal
+// the requests and may be left out.
+type WorkspaceResources struct {
+	// LimitsCpu A Kubernetes quantity, e.g. `500m` or `2` for CPU, `4Gi` for memory and storage.
+	//
+	// Example: 4Gi
+	LimitsCpu *Quantity `json:"limitsCpu,omitempty"`
+
+	// LimitsMemory A Kubernetes quantity, e.g. `500m` or `2` for CPU, `4Gi` for memory and storage.
+	//
+	// Example: 4Gi
+	LimitsMemory *Quantity `json:"limitsMemory,omitempty"`
+
+	// NamespaceQuota Namespaces the Workspace may hold, however created
+	NamespaceQuota int `json:"namespaceQuota"`
+	Pods           int `json:"pods"`
+
+	// RequestsCpu A Kubernetes quantity, e.g. `500m` or `2` for CPU, `4Gi` for memory and storage.
+	//
+	// Example: 4Gi
+	RequestsCpu Quantity `json:"requestsCpu"`
+
+	// RequestsMemory A Kubernetes quantity, e.g. `500m` or `2` for CPU, `4Gi` for memory and storage.
+	//
+	// Example: 4Gi
+	RequestsMemory Quantity `json:"requestsMemory"`
+
+	// RequestsStorage A Kubernetes quantity, e.g. `500m` or `2` for CPU, `4Gi` for memory and storage.
+	//
+	// Example: 4Gi
+	RequestsStorage Quantity `json:"requestsStorage"`
+}
+
+// WorkspaceRole TenantOwner: owner of the Capsule Tenant. Developer, Viewer: tenantry:tenant-developer, tenantry:tenant-viewer (PRODUCT-PLAN §10.3)
+type WorkspaceRole string
+
+// WorkspaceRoute defines model for WorkspaceRoute.
+type WorkspaceRoute struct {
+	CreatedAt time.Time `json:"createdAt"`
+	Hostname  string    `json:"hostname"`
+	Id        string    `json:"id"`
+
+	// Message Why the controller could not build the Ingress; empty when it did
+	Message   string `json:"message"`
+	Name      string `json:"name"`
+	Namespace string `json:"namespace"`
+	Port      int    `json:"port"`
+	Service   string `json:"service"`
+
+	// State architecture/04-state-machines §9.3
+	State WorkspaceRouteState `json:"state"`
+
+	// Url https://<hostname>
+	Url string `json:"url"`
+}
+
+// WorkspaceRouteState architecture/04-state-machines §9.3
+type WorkspaceRouteState string
+
+// WorkspaceRouteChange defines model for WorkspaceRouteChange.
+type WorkspaceRouteChange struct {
+	Operation Operation      `json:"operation"`
+	Route     WorkspaceRoute `json:"route"`
+}
+
+// WorkspaceRouteInput defines model for WorkspaceRouteInput.
+type WorkspaceRouteInput struct {
+	Name string `json:"name"`
+
+	// Namespace A Namespace of the Workspace, by its full name
+	Namespace string `json:"namespace"`
+	Port      int    `json:"port"`
+
+	// Service A Service in that Namespace
+	Service string `json:"service"`
+}
+
+// WorkspaceRouteList defines model for WorkspaceRouteList.
+type WorkspaceRouteList struct {
+	Items []WorkspaceRoute `json:"items"`
+}
+
+// WorkspaceScheduling defines model for WorkspaceScheduling.
+type WorkspaceScheduling struct {
+	// Message The scheduler's message on the Pod waiting the longest, e.g. `0/6 nodes are available: 3 Insufficient cpu.`
+	Message string `json:"message"`
+
+	// Since When that Pod became unschedulable
+	Since             *time.Time `json:"since,omitempty"`
+	UnschedulablePods int        `json:"unschedulablePods"`
+}
+
+// WorkspaceSlug defines model for WorkspaceSlug.
+type WorkspaceSlug = string
+
+// WorkspaceState architecture/04-state-machines §1
+type WorkspaceState string
+
+// WorkspaceUsage defines model for WorkspaceUsage.
+type WorkspaceUsage struct {
+	// Items Each quota of the Workspace, with what is used of it
+	Items      []QuotaUse           `json:"items"`
+	Namespaces []WorkspaceNamespace `json:"namespaces"`
+}
+
+// WorkspaceValidation defines model for WorkspaceValidation.
+type WorkspaceValidation struct {
+	// Network The block the Workspace would get now
+	Network struct {
+		Cidr          string `json:"cidr"`
+		NetworkPoolId string `json:"networkPoolId"`
+	} `json:"network"`
+	Valid WorkspaceValidationValid `json:"valid"`
+}
+
+// WorkspaceValidationValid defines model for WorkspaceValidation.Valid.
+type WorkspaceValidationValid bool
+
 // AdminOrgId defines model for adminOrgId.
 type AdminOrgId = string
+
+// ClusterId defines model for clusterId.
+type ClusterId = PoolId
 
 // GroupId defines model for groupId.
 type GroupId = string
@@ -755,6 +2214,9 @@ type OrgId = string
 // TransferId defines model for transferId.
 type TransferId = string
 
+// WorkspaceId defines model for workspaceId.
+type WorkspaceId = string
+
 // Error defines model for Error.
 type Error = ErrorResponse
 
@@ -767,6 +2229,51 @@ type OrgNotActive = ErrorResponse
 // RateLimited defines model for RateLimited.
 type RateLimited = ErrorResponse
 
+// ListAdminClusterGrantsParams defines parameters for ListAdminClusterGrants.
+type ListAdminClusterGrantsParams struct {
+	ClusterId *PoolId `form:"clusterId,omitempty" json:"clusterId,omitempty"`
+	Limit     *int    `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor Opaque; pass `nextCursor` from the previous page.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// RegisterClusterParams defines parameters for RegisterCluster.
+type RegisterClusterParams struct {
+	// IdempotencyKey As `Idempotency-Key`, and required here (IMPLEMENTATION-PLAN §3.4).
+	IdempotencyKey IdempotencyKeyRequired `json:"Idempotency-Key"`
+}
+
+// CreateNetworkPoolParams defines parameters for CreateNetworkPool.
+type CreateNetworkPoolParams struct {
+	// IdempotencyKey As `Idempotency-Key`, and required here (IMPLEMENTATION-PLAN §3.4).
+	IdempotencyKey IdempotencyKeyRequired `json:"Idempotency-Key"`
+}
+
+// CreateSharedPoolParams defines parameters for CreateSharedPool.
+type CreateSharedPoolParams struct {
+	// IdempotencyKey As `Idempotency-Key`, and required here (IMPLEMENTATION-PLAN §3.4).
+	IdempotencyKey IdempotencyKeyRequired `json:"Idempotency-Key"`
+}
+
+// ListAdminOperationsParams defines parameters for ListAdminOperations.
+type ListAdminOperationsParams struct {
+	State *ListAdminOperationsParamsState `form:"state,omitempty" json:"state,omitempty"`
+
+	// Attention Only what needs a Platform Admin: Failed or Blocked, and still the
+	// last word on its target. A later operation on the same target, a
+	// Workspace deleted, a node grant revoked or an organization deleted
+	// supersedes it. The Health page counts the same.
+	Attention *bool `form:"attention,omitempty" json:"attention,omitempty"`
+	Limit     *int  `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor Opaque; pass `nextCursor` from the previous page.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// ListAdminOperationsParamsState defines parameters for ListAdminOperations.
+type ListAdminOperationsParamsState string
+
 // AdminListOrganizationsParams defines parameters for AdminListOrganizations.
 type AdminListOrganizationsParams struct {
 	Status *OrgStatus `form:"status,omitempty" json:"status,omitempty"`
@@ -774,6 +2281,12 @@ type AdminListOrganizationsParams struct {
 
 	// Cursor Opaque; pass `nextCursor` from the previous page.
 	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// CreateAdminOrganizationParams defines parameters for CreateAdminOrganization.
+type CreateAdminOrganizationParams struct {
+	// IdempotencyKey As `Idempotency-Key`, and required here (IMPLEMENTATION-PLAN §3.4).
+	IdempotencyKey IdempotencyKeyRequired `json:"Idempotency-Key"`
 }
 
 // ApproveOrganizationParams defines parameters for ApproveOrganization.
@@ -792,6 +2305,19 @@ type RejectOrganizationParams struct {
 	// user and kept 24 hours.
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
+
+// ListAdminUsersParams defines parameters for ListAdminUsers.
+type ListAdminUsersParams struct {
+	Q      *string                     `form:"q,omitempty" json:"q,omitempty"`
+	Status *ListAdminUsersParamsStatus `form:"status,omitempty" json:"status,omitempty"`
+	Limit  *int                        `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor Opaque; pass `nextCursor` from the previous page.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// ListAdminUsersParamsStatus defines parameters for ListAdminUsers.
+type ListAdminUsersParamsStatus string
 
 // AcceptInvitationParams defines parameters for AcceptInvitation.
 type AcceptInvitationParams struct {
@@ -834,6 +2360,14 @@ type CreateOrganizationParams struct {
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
+// ListAuditEventsParams defines parameters for ListAuditEvents.
+type ListAuditEventsParams struct {
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor Opaque; pass `nextCursor` from the previous page.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
 // CreateGroupParams defines parameters for CreateGroup.
 type CreateGroupParams struct {
 	// IdempotencyKey A UUID the client generates once per intended change and sends again
@@ -867,6 +2401,78 @@ type ListMembersParams struct {
 	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
+// CreateWorkspaceParams defines parameters for CreateWorkspace.
+type CreateWorkspaceParams struct {
+	// IdempotencyKey As `Idempotency-Key`, and required here (IMPLEMENTATION-PLAN §3.4).
+	IdempotencyKey IdempotencyKeyRequired `json:"Idempotency-Key"`
+}
+
+// DeleteWorkspaceParams defines parameters for DeleteWorkspace.
+type DeleteWorkspaceParams struct {
+	ConfirmName string `form:"confirmName" json:"confirmName"`
+}
+
+// CreateWorkspaceNamespaceParams defines parameters for CreateWorkspaceNamespace.
+type CreateWorkspaceNamespaceParams struct {
+	// IdempotencyKey A UUID the client generates once per intended change and sends again
+	// on every retry of it (IMPLEMENTATION-PLAN §3.4). A repeat of a request
+	// that succeeded gets the stored response, marked `Idempotent-Replayed:
+	// true`, and changes nothing. A request that failed stores nothing, so
+	// it can be corrected and sent again under the same key. Keys are per
+	// user and kept 24 hours.
+	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
+}
+
+// ListWorkspaceOperationsParams defines parameters for ListWorkspaceOperations.
+type ListWorkspaceOperationsParams struct {
+	Limit  *int    `form:"limit,omitempty" json:"limit,omitempty"`
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// CreateWorkspaceRouteParams defines parameters for CreateWorkspaceRoute.
+type CreateWorkspaceRouteParams struct {
+	// IdempotencyKey A UUID the client generates once per intended change and sends again
+	// on every retry of it (IMPLEMENTATION-PLAN §3.4). A repeat of a request
+	// that succeeded gets the stored response, marked `Idempotent-Replayed:
+	// true`, and changes nothing. A request that failed stores nothing, so
+	// it can be corrected and sent again under the same key. Keys are per
+	// user and kept 24 hours.
+	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
+}
+
+// RegisterClusterJSONRequestBody defines body for RegisterCluster for application/json ContentType.
+type RegisterClusterJSONRequestBody = ClusterCreate
+
+// PatchClusterJSONRequestBody defines body for PatchCluster for application/json ContentType.
+type PatchClusterJSONRequestBody = ClusterPatch
+
+// CreateNetworkPoolJSONRequestBody defines body for CreateNetworkPool for application/json ContentType.
+type CreateNetworkPoolJSONRequestBody = NetworkPoolCreate
+
+// PatchNetworkPoolJSONRequestBody defines body for PatchNetworkPool for application/json ContentType.
+type PatchNetworkPoolJSONRequestBody = NetworkPoolPatch
+
+// CreateSharedPoolJSONRequestBody defines body for CreateSharedPool for application/json ContentType.
+type CreateSharedPoolJSONRequestBody = SharedPoolCreate
+
+// PutSharedPoolJSONRequestBody defines body for PutSharedPool for application/json ContentType.
+type PutSharedPoolJSONRequestBody = SharedPoolInput
+
+// PutOnboardingPolicyJSONRequestBody defines body for PutOnboardingPolicy for application/json ContentType.
+type PutOnboardingPolicyJSONRequestBody = Approval
+
+// CreateAdminOrganizationJSONRequestBody defines body for CreateAdminOrganization for application/json ContentType.
+type CreateAdminOrganizationJSONRequestBody = AdminOrganizationCreate
+
+// PutClusterGrantJSONRequestBody defines body for PutClusterGrant for application/json ContentType.
+type PutClusterGrantJSONRequestBody = ClusterGrantInput
+
+// PutDedicatedNodesJSONRequestBody defines body for PutDedicatedNodes for application/json ContentType.
+type PutDedicatedNodesJSONRequestBody = DedicatedNodesInput
+
+// PutAdminEntitlementJSONRequestBody defines body for PutAdminEntitlement for application/json ContentType.
+type PutAdminEntitlementJSONRequestBody = Entitlement
+
 // ApproveOrganizationJSONRequestBody defines body for ApproveOrganization for application/json ContentType.
 type ApproveOrganizationJSONRequestBody = Approval
 
@@ -891,20 +2497,116 @@ type CreateInvitationJSONRequestBody = InvitationCreate
 // PatchMemberJSONRequestBody defines body for PatchMember for application/json ContentType.
 type PatchMemberJSONRequestBody = MemberPatch
 
+// CreateWorkspaceJSONRequestBody defines body for CreateWorkspace for application/json ContentType.
+type CreateWorkspaceJSONRequestBody = WorkspaceCreate
+
+// ValidateWorkspaceJSONRequestBody defines body for ValidateWorkspace for application/json ContentType.
+type ValidateWorkspaceJSONRequestBody = WorkspaceCreate
+
 // TransferOwnershipJSONRequestBody defines body for TransferOwnership for application/json ContentType.
 type TransferOwnershipJSONRequestBody = TransferCreate
 
+// PatchWorkspaceJSONRequestBody defines body for PatchWorkspace for application/json ContentType.
+type PatchWorkspaceJSONRequestBody = WorkspacePatch
+
+// PutWorkspaceBindingJSONRequestBody defines body for PutWorkspaceBinding for application/json ContentType.
+type PutWorkspaceBindingJSONRequestBody = WorkspaceBindingRole
+
+// CreateWorkspaceNamespaceJSONRequestBody defines body for CreateWorkspaceNamespace for application/json ContentType.
+type CreateWorkspaceNamespaceJSONRequestBody = WorkspaceNamespaceInput
+
+// CreateWorkspaceRouteJSONRequestBody defines body for CreateWorkspaceRoute for application/json ContentType.
+type CreateWorkspaceRouteJSONRequestBody = WorkspaceRouteInput
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// ListAdminClusterGrants Every grant of every organization, with what its Workspaces hold (Platform Admin)
+	// (GET /admin/cluster-grants)
+	ListAdminClusterGrants(w http.ResponseWriter, r *http.Request, params ListAdminClusterGrantsParams)
+	// ListAdminClusters The cluster registry (Platform Admin)
+	// (GET /admin/clusters)
+	ListAdminClusters(w http.ResponseWriter, r *http.Request)
+	// RegisterCluster Register a cluster; it stays Registered until an Admin marks it Ready (Platform Admin)
+	// (POST /admin/clusters)
+	RegisterCluster(w http.ResponseWriter, r *http.Request, params RegisterClusterParams)
+	// DeleteCluster Delete a cluster registered by mistake (Platform Admin)
+	// (DELETE /admin/clusters/{clusterId})
+	DeleteCluster(w http.ResponseWriter, r *http.Request, clusterId ClusterId)
+	// PatchCluster Change a cluster's metadata or status (Platform Admin)
+	// (PATCH /admin/clusters/{clusterId})
+	PatchCluster(w http.ResponseWriter, r *http.Request, clusterId ClusterId)
+	// ListNetworkPools A cluster's network pools (Platform Admin)
+	// (GET /admin/clusters/{clusterId}/network-pools)
+	ListNetworkPools(w http.ResponseWriter, r *http.Request, clusterId ClusterId)
+	// CreateNetworkPool Add a network pool to a cluster (Platform Admin)
+	// (POST /admin/clusters/{clusterId}/network-pools)
+	CreateNetworkPool(w http.ResponseWriter, r *http.Request, clusterId ClusterId, params CreateNetworkPoolParams)
+	// PatchNetworkPool Change a network pool's ranges or prefix lengths (Platform Admin)
+	// (PATCH /admin/clusters/{clusterId}/network-pools/{poolId})
+	PatchNetworkPool(w http.ResponseWriter, r *http.Request, clusterId ClusterId, poolId PoolId)
+	// ListClusterNodes The nodes of a cluster as last reported, free, in a pool or dedicated (Platform Admin)
+	// (GET /admin/clusters/{clusterId}/nodes)
+	ListClusterNodes(w http.ResponseWriter, r *http.Request, clusterId ClusterId)
+	// ListSharedPools A cluster's shared pools with their nodes and capacity (Platform Admin)
+	// (GET /admin/clusters/{clusterId}/shared-pools)
+	ListSharedPools(w http.ResponseWriter, r *http.Request, clusterId ClusterId)
+	// CreateSharedPool Add a shared pool to a cluster (Platform Admin)
+	// (POST /admin/clusters/{clusterId}/shared-pools)
+	CreateSharedPool(w http.ResponseWriter, r *http.Request, clusterId ClusterId, params CreateSharedPoolParams)
+	// PutSharedPool Change a shared pool's name, overcommit ratio, system reserve and nodes (Platform Admin)
+	// (PUT /admin/clusters/{clusterId}/shared-pools/{poolId})
+	PutSharedPool(w http.ResponseWriter, r *http.Request, clusterId ClusterId, poolId PoolId)
+	// GetPlatformHealth The parts the platform needs, the work in hand and each cluster's pools (Platform Admin)
+	// (GET /admin/health)
+	GetPlatformHealth(w http.ResponseWriter, r *http.Request)
+	// GetOnboardingPolicy What approving a request proposes (Platform Admin)
+	// (GET /admin/onboarding-policy)
+	GetOnboardingPolicy(w http.ResponseWriter, r *http.Request)
+	// PutOnboardingPolicy Replace the onboarding policy (Platform Admin)
+	// (PUT /admin/onboarding-policy)
+	PutOnboardingPolicy(w http.ResponseWriter, r *http.Request)
+	// ListAdminOperations Operations of every organization and of clusters, newest first (Platform Admin)
+	// (GET /admin/operations)
+	ListAdminOperations(w http.ResponseWriter, r *http.Request, params ListAdminOperationsParams)
 	// AdminListOrganizations Every organization with its owner, oldest first (Platform Admin)
 	// (GET /admin/organizations)
 	AdminListOrganizations(w http.ResponseWriter, r *http.Request, params AdminListOrganizationsParams)
+	// CreateAdminOrganization Create an Active organization for a customer, with its owner, entitlement and default cluster grant (Platform Admin)
+	// (POST /admin/organizations)
+	CreateAdminOrganization(w http.ResponseWriter, r *http.Request, params CreateAdminOrganizationParams)
+	// DeleteAdminOrganization Delete an empty organization (Platform Admin)
+	// (DELETE /admin/organizations/{orgId})
+	DeleteAdminOrganization(w http.ResponseWriter, r *http.Request, orgId AdminOrgId)
+	// GetAdminOrganization One organization with its entitlement, cluster grants and usage (Platform Admin)
+	// (GET /admin/organizations/{orgId})
+	GetAdminOrganization(w http.ResponseWriter, r *http.Request, orgId AdminOrgId)
+	// DeleteClusterGrant Take an organization's grant on a cluster away (Platform Admin)
+	// (DELETE /admin/organizations/{orgId}/cluster-grants/{clusterId})
+	DeleteClusterGrant(w http.ResponseWriter, r *http.Request, orgId AdminOrgId, clusterId ClusterId)
+	// PutClusterGrant Give an Active organization a grant on a cluster, or change it (Platform Admin)
+	// (PUT /admin/organizations/{orgId}/cluster-grants/{clusterId})
+	PutClusterGrant(w http.ResponseWriter, r *http.Request, orgId AdminOrgId, clusterId ClusterId)
+	// PutDedicatedNodes Set the nodes an organization holds on a cluster (Platform Admin)
+	// (PUT /admin/organizations/{orgId}/cluster-grants/{clusterId}/dedicated-nodes)
+	PutDedicatedNodes(w http.ResponseWriter, r *http.Request, orgId AdminOrgId, clusterId ClusterId)
+	// PutAdminEntitlement Change an organization's entitlement (Platform Admin)
+	// (PUT /admin/organizations/{orgId}/entitlement)
+	PutAdminEntitlement(w http.ResponseWriter, r *http.Request, orgId AdminOrgId)
 	// ApproveOrganization Approve an organization request with its entitlement and default cluster grant (Platform Admin)
 	// (POST /admin/organizations/{orgId}:approve)
 	ApproveOrganization(w http.ResponseWriter, r *http.Request, orgId AdminOrgId, params ApproveOrganizationParams)
 	// RejectOrganization Reject an organization request with a reason the requester sees (Platform Admin)
 	// (POST /admin/organizations/{orgId}:reject)
 	RejectOrganization(w http.ResponseWriter, r *http.Request, orgId AdminOrgId, params RejectOrganizationParams)
+	// ListAdminUsers Users who have logged in, by email (Platform Admin)
+	// (GET /admin/users)
+	ListAdminUsers(w http.ResponseWriter, r *http.Request, params ListAdminUsersParams)
+	// DisableUser Disable a user's account (Platform Admin)
+	// (POST /admin/users/{userId}:disable)
+	DisableUser(w http.ResponseWriter, r *http.Request, userId string)
+	// EnableUser Enable a disabled user's account again (Platform Admin)
+	// (POST /admin/users/{userId}:enable)
+	EnableUser(w http.ResponseWriter, r *http.Request, userId string)
 	// DeleteGroup Delete a group (OrgOwner or OrgAdmin of its organization)
 	// (DELETE /groups/{groupId})
 	DeleteGroup(w http.ResponseWriter, r *http.Request, groupId GroupId)
@@ -932,6 +2634,12 @@ type ServerInterface interface {
 	// GetOperation Progress of an asynchronous change (any member of its organization, or a Platform Admin)
 	// (GET /operations/{operationId})
 	GetOperation(w http.ResponseWriter, r *http.Request, operationId OperationId)
+	// GetOperationEvents Follow an operation as server-sent events (who may read it)
+	// (GET /operations/{operationId}/events)
+	GetOperationEvents(w http.ResponseWriter, r *http.Request, operationId OperationId)
+	// ForceOperation Force a Blocked Workspace delete past what holds it (Platform Admin)
+	// (POST /operations/{operationId}:force)
+	ForceOperation(w http.ResponseWriter, r *http.Request, operationId OperationId)
 	// RetryOperation Retry a Failed operation (OrgOwner, OrgAdmin or Platform Admin)
 	// (POST /operations/{operationId}:retry)
 	RetryOperation(w http.ResponseWriter, r *http.Request, operationId OperationId, params RetryOperationParams)
@@ -941,12 +2649,36 @@ type ServerInterface interface {
 	// CreateOrganization Request a new organization (PRODUCT-PLAN §4.2)
 	// (POST /organizations)
 	CreateOrganization(w http.ResponseWriter, r *http.Request, params CreateOrganizationParams)
+	// DeleteOrganization Delete the organization (OrgOwner)
+	// (DELETE /organizations/{orgId})
+	DeleteOrganization(w http.ResponseWriter, r *http.Request, orgId OrgId)
 	// GetOrganization Organization detail (any member)
 	// (GET /organizations/{orgId})
 	GetOrganization(w http.ResponseWriter, r *http.Request, orgId OrgId)
 	// PatchOrganization Update display name or description (OrgOwner or OrgAdmin). Slug is immutable.
 	// (PATCH /organizations/{orgId})
 	PatchOrganization(w http.ResponseWriter, r *http.Request, orgId OrgId)
+	// ListAuditEvents The organization's audit trail, newest first (OrgOwner or OrgAdmin)
+	// (GET /organizations/{orgId}/audit-events)
+	ListAuditEvents(w http.ResponseWriter, r *http.Request, orgId OrgId, params ListAuditEventsParams)
+	// ListOrgClusters The clusters the organization is granted, the default first (OrgOwner or OrgAdmin)
+	// (GET /organizations/{orgId}/clusters)
+	ListOrgClusters(w http.ResponseWriter, r *http.Request, orgId OrgId)
+	// GetOrgCluster One cluster the organization is granted (OrgOwner or OrgAdmin)
+	// (GET /organizations/{orgId}/clusters/{clusterId})
+	GetOrgCluster(w http.ResponseWriter, r *http.Request, orgId OrgId, clusterId ClusterId)
+	// GetComputeOptions Which compute modes the organization can use on a cluster, and why not (OrgOwner or OrgAdmin)
+	// (GET /organizations/{orgId}/clusters/{clusterId}/compute-options)
+	GetComputeOptions(w http.ResponseWriter, r *http.Request, orgId OrgId, clusterId ClusterId)
+	// ListOrgDedicatedNodes The nodes dedicated to the organization on a cluster, with their capacity (OrgOwner or OrgAdmin)
+	// (GET /organizations/{orgId}/clusters/{clusterId}/dedicated-nodes)
+	ListOrgDedicatedNodes(w http.ResponseWriter, r *http.Request, orgId OrgId, clusterId ClusterId)
+	// ListOrgNetworkPools The network pools of the organization's grant on a cluster (OrgOwner or OrgAdmin)
+	// (GET /organizations/{orgId}/clusters/{clusterId}/network-pools)
+	ListOrgNetworkPools(w http.ResponseWriter, r *http.Request, orgId OrgId, clusterId ClusterId)
+	// ListOrgSharedPools The shared pools of the organization's grant on a cluster, as a summary (OrgOwner or OrgAdmin)
+	// (GET /organizations/{orgId}/clusters/{clusterId}/shared-pools)
+	ListOrgSharedPools(w http.ResponseWriter, r *http.Request, orgId OrgId, clusterId ClusterId)
 	// GetEntitlement What the organization was granted (OrgOwner or OrgAdmin)
 	// (GET /organizations/{orgId}/entitlement)
 	GetEntitlement(w http.ResponseWriter, r *http.Request, orgId OrgId)
@@ -974,12 +2706,24 @@ type ServerInterface interface {
 	// PatchMember Make a member an OrgAdmin or an OrgMember (OrgOwner or OrgAdmin)
 	// (PATCH /organizations/{orgId}/members/{userId})
 	PatchMember(w http.ResponseWriter, r *http.Request, orgId OrgId, userId string)
+	// GetNetworkPoolAvailability What is left in a network pool of the organization's grants, and its own blocks (OrgOwner or OrgAdmin)
+	// (GET /organizations/{orgId}/network-pools/{poolId}/availability)
+	GetNetworkPoolAvailability(w http.ResponseWriter, r *http.Request, orgId OrgId, poolId PoolId)
 	// GetOwnershipTransfer The ownership transfer waiting in the organization (its owner and its recipient)
 	// (GET /organizations/{orgId}/ownership-transfer)
 	GetOwnershipTransfer(w http.ResponseWriter, r *http.Request, orgId OrgId)
 	// GetUsage What the organization uses, next to its limits (OrgOwner or OrgAdmin)
 	// (GET /organizations/{orgId}/usage)
 	GetUsage(w http.ResponseWriter, r *http.Request, orgId OrgId)
+	// ListWorkspaces Workspaces of the organization, oldest first
+	// (GET /organizations/{orgId}/workspaces)
+	ListWorkspaces(w http.ResponseWriter, r *http.Request, orgId OrgId)
+	// CreateWorkspace Create a Workspace (OrgOwner or OrgAdmin)
+	// (POST /organizations/{orgId}/workspaces)
+	CreateWorkspace(w http.ResponseWriter, r *http.Request, orgId OrgId, params CreateWorkspaceParams)
+	// ValidateWorkspace Check a Workspace before creating it (OrgOwner or OrgAdmin)
+	// (POST /organizations/{orgId}/workspaces:validate)
+	ValidateWorkspace(w http.ResponseWriter, r *http.Request, orgId OrgId)
 	// TransferOwnership Offer the organization to one of its OrgAdmins (OrgOwner only)
 	// (POST /organizations/{orgId}:transfer-ownership)
 	TransferOwnership(w http.ResponseWriter, r *http.Request, orgId OrgId)
@@ -989,15 +2733,207 @@ type ServerInterface interface {
 	// AcceptOwnershipTransfer Become the owner (the recipient only)
 	// (POST /ownership-transfers/{transferId}:accept)
 	AcceptOwnershipTransfer(w http.ResponseWriter, r *http.Request, transferId TransferId)
+	// DeleteWorkspace Delete a Workspace with its Namespaces, workloads and volumes (OrgOwner, OrgAdmin or Platform Admin)
+	// (DELETE /workspaces/{workspaceId})
+	DeleteWorkspace(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, params DeleteWorkspaceParams)
+	// GetWorkspace Workspace detail
+	// (GET /workspaces/{workspaceId})
+	GetWorkspace(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId)
+	// PatchWorkspace Change a Workspace's display name, quota or namespaceQuota (OrgOwner or OrgAdmin)
+	// (PATCH /workspaces/{workspaceId})
+	PatchWorkspace(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId)
+	// ListWorkspaceBindings Groups bound to the Workspace and their role (anyone who sees the Workspace)
+	// (GET /workspaces/{workspaceId}/bindings)
+	ListWorkspaceBindings(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId)
+	// DeleteWorkspaceBinding Take a group's role in the Workspace away (OrgOwner or OrgAdmin)
+	// (DELETE /workspaces/{workspaceId}/bindings/{groupId})
+	DeleteWorkspaceBinding(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, groupId GroupId)
+	// PutWorkspaceBinding Give a group of the organization a role in the Workspace (OrgOwner or OrgAdmin)
+	// (PUT /workspaces/{workspaceId}/bindings/{groupId})
+	PutWorkspaceBinding(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, groupId GroupId)
+	// GetWorkspaceConsoleLink The web console (Headlamp) of the Workspace's cluster (anyone who sees the Workspace)
+	// (GET /workspaces/{workspaceId}/console-link)
+	GetWorkspaceConsoleLink(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId)
+	// GetWorkspaceKubeconfig A kubeconfig for the Workspace's cluster (anyone who sees the Workspace)
+	// (GET /workspaces/{workspaceId}/kubeconfig)
+	GetWorkspaceKubeconfig(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId)
+	// ListWorkspaceNamespaces Namespaces of the Workspace, however created (anyone who sees the Workspace)
+	// (GET /workspaces/{workspaceId}/namespaces)
+	ListWorkspaceNamespaces(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId)
+	// CreateWorkspaceNamespace Create a Namespace (OrgOwner, OrgAdmin, or a member of a group holding TenantOwner)
+	// (POST /workspaces/{workspaceId}/namespaces)
+	CreateWorkspaceNamespace(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, params CreateWorkspaceNamespaceParams)
+	// DeleteWorkspaceNamespace Delete a Namespace with everything in it (OrgOwner, OrgAdmin, or a member of a group holding TenantOwner)
+	// (DELETE /workspaces/{workspaceId}/namespaces/{name})
+	DeleteWorkspaceNamespace(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, name string)
+	// ListWorkspaceOperations The Workspace's operations, newest first (anyone who sees it)
+	// (GET /workspaces/{workspaceId}/operations)
+	ListWorkspaceOperations(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, params ListWorkspaceOperationsParams)
+	// ListWorkspaceRoutes Routes of the Workspace (anyone who sees the Workspace)
+	// (GET /workspaces/{workspaceId}/routes)
+	ListWorkspaceRoutes(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId)
+	// CreateWorkspaceRoute Publish a Service of the Workspace on the apps domain (OrgOwner, OrgAdmin, or a member of a group holding TenantOwner)
+	// (POST /workspaces/{workspaceId}/routes)
+	CreateWorkspaceRoute(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, params CreateWorkspaceRouteParams)
+	// DeleteWorkspaceRoute Take a Route down (OrgOwner, OrgAdmin, or a member of a group holding TenantOwner)
+	// (DELETE /workspaces/{workspaceId}/routes/{routeId})
+	DeleteWorkspaceRoute(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, routeId string)
+	// GetWorkspaceUsage What the Workspace's Pods use of its quota, in all and per Namespace (anyone who sees it)
+	// (GET /workspaces/{workspaceId}/usage)
+	GetWorkspaceUsage(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId)
+	// CordonWorkspace Freeze a Workspace (OrgOwner or OrgAdmin)
+	// (POST /workspaces/{workspaceId}:cordon)
+	CordonWorkspace(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId)
+	// UncordonWorkspace Unfreeze a Cordoned Workspace (OrgOwner or OrgAdmin)
+	// (POST /workspaces/{workspaceId}:uncordon)
+	UncordonWorkspace(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId)
 }
 
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
 
 type Unimplemented struct{}
 
+// ListAdminClusterGrants Every grant of every organization, with what its Workspaces hold (Platform Admin)
+// (GET /admin/cluster-grants)
+func (_ Unimplemented) ListAdminClusterGrants(w http.ResponseWriter, r *http.Request, params ListAdminClusterGrantsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListAdminClusters The cluster registry (Platform Admin)
+// (GET /admin/clusters)
+func (_ Unimplemented) ListAdminClusters(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RegisterCluster Register a cluster; it stays Registered until an Admin marks it Ready (Platform Admin)
+// (POST /admin/clusters)
+func (_ Unimplemented) RegisterCluster(w http.ResponseWriter, r *http.Request, params RegisterClusterParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteCluster Delete a cluster registered by mistake (Platform Admin)
+// (DELETE /admin/clusters/{clusterId})
+func (_ Unimplemented) DeleteCluster(w http.ResponseWriter, r *http.Request, clusterId ClusterId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// PatchCluster Change a cluster's metadata or status (Platform Admin)
+// (PATCH /admin/clusters/{clusterId})
+func (_ Unimplemented) PatchCluster(w http.ResponseWriter, r *http.Request, clusterId ClusterId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListNetworkPools A cluster's network pools (Platform Admin)
+// (GET /admin/clusters/{clusterId}/network-pools)
+func (_ Unimplemented) ListNetworkPools(w http.ResponseWriter, r *http.Request, clusterId ClusterId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateNetworkPool Add a network pool to a cluster (Platform Admin)
+// (POST /admin/clusters/{clusterId}/network-pools)
+func (_ Unimplemented) CreateNetworkPool(w http.ResponseWriter, r *http.Request, clusterId ClusterId, params CreateNetworkPoolParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// PatchNetworkPool Change a network pool's ranges or prefix lengths (Platform Admin)
+// (PATCH /admin/clusters/{clusterId}/network-pools/{poolId})
+func (_ Unimplemented) PatchNetworkPool(w http.ResponseWriter, r *http.Request, clusterId ClusterId, poolId PoolId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListClusterNodes The nodes of a cluster as last reported, free, in a pool or dedicated (Platform Admin)
+// (GET /admin/clusters/{clusterId}/nodes)
+func (_ Unimplemented) ListClusterNodes(w http.ResponseWriter, r *http.Request, clusterId ClusterId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListSharedPools A cluster's shared pools with their nodes and capacity (Platform Admin)
+// (GET /admin/clusters/{clusterId}/shared-pools)
+func (_ Unimplemented) ListSharedPools(w http.ResponseWriter, r *http.Request, clusterId ClusterId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateSharedPool Add a shared pool to a cluster (Platform Admin)
+// (POST /admin/clusters/{clusterId}/shared-pools)
+func (_ Unimplemented) CreateSharedPool(w http.ResponseWriter, r *http.Request, clusterId ClusterId, params CreateSharedPoolParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// PutSharedPool Change a shared pool's name, overcommit ratio, system reserve and nodes (Platform Admin)
+// (PUT /admin/clusters/{clusterId}/shared-pools/{poolId})
+func (_ Unimplemented) PutSharedPool(w http.ResponseWriter, r *http.Request, clusterId ClusterId, poolId PoolId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetPlatformHealth The parts the platform needs, the work in hand and each cluster's pools (Platform Admin)
+// (GET /admin/health)
+func (_ Unimplemented) GetPlatformHealth(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetOnboardingPolicy What approving a request proposes (Platform Admin)
+// (GET /admin/onboarding-policy)
+func (_ Unimplemented) GetOnboardingPolicy(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// PutOnboardingPolicy Replace the onboarding policy (Platform Admin)
+// (PUT /admin/onboarding-policy)
+func (_ Unimplemented) PutOnboardingPolicy(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListAdminOperations Operations of every organization and of clusters, newest first (Platform Admin)
+// (GET /admin/operations)
+func (_ Unimplemented) ListAdminOperations(w http.ResponseWriter, r *http.Request, params ListAdminOperationsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // AdminListOrganizations Every organization with its owner, oldest first (Platform Admin)
 // (GET /admin/organizations)
 func (_ Unimplemented) AdminListOrganizations(w http.ResponseWriter, r *http.Request, params AdminListOrganizationsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateAdminOrganization Create an Active organization for a customer, with its owner, entitlement and default cluster grant (Platform Admin)
+// (POST /admin/organizations)
+func (_ Unimplemented) CreateAdminOrganization(w http.ResponseWriter, r *http.Request, params CreateAdminOrganizationParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteAdminOrganization Delete an empty organization (Platform Admin)
+// (DELETE /admin/organizations/{orgId})
+func (_ Unimplemented) DeleteAdminOrganization(w http.ResponseWriter, r *http.Request, orgId AdminOrgId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetAdminOrganization One organization with its entitlement, cluster grants and usage (Platform Admin)
+// (GET /admin/organizations/{orgId})
+func (_ Unimplemented) GetAdminOrganization(w http.ResponseWriter, r *http.Request, orgId AdminOrgId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteClusterGrant Take an organization's grant on a cluster away (Platform Admin)
+// (DELETE /admin/organizations/{orgId}/cluster-grants/{clusterId})
+func (_ Unimplemented) DeleteClusterGrant(w http.ResponseWriter, r *http.Request, orgId AdminOrgId, clusterId ClusterId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// PutClusterGrant Give an Active organization a grant on a cluster, or change it (Platform Admin)
+// (PUT /admin/organizations/{orgId}/cluster-grants/{clusterId})
+func (_ Unimplemented) PutClusterGrant(w http.ResponseWriter, r *http.Request, orgId AdminOrgId, clusterId ClusterId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// PutDedicatedNodes Set the nodes an organization holds on a cluster (Platform Admin)
+// (PUT /admin/organizations/{orgId}/cluster-grants/{clusterId}/dedicated-nodes)
+func (_ Unimplemented) PutDedicatedNodes(w http.ResponseWriter, r *http.Request, orgId AdminOrgId, clusterId ClusterId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// PutAdminEntitlement Change an organization's entitlement (Platform Admin)
+// (PUT /admin/organizations/{orgId}/entitlement)
+func (_ Unimplemented) PutAdminEntitlement(w http.ResponseWriter, r *http.Request, orgId AdminOrgId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1010,6 +2946,24 @@ func (_ Unimplemented) ApproveOrganization(w http.ResponseWriter, r *http.Reques
 // RejectOrganization Reject an organization request with a reason the requester sees (Platform Admin)
 // (POST /admin/organizations/{orgId}:reject)
 func (_ Unimplemented) RejectOrganization(w http.ResponseWriter, r *http.Request, orgId AdminOrgId, params RejectOrganizationParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListAdminUsers Users who have logged in, by email (Platform Admin)
+// (GET /admin/users)
+func (_ Unimplemented) ListAdminUsers(w http.ResponseWriter, r *http.Request, params ListAdminUsersParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DisableUser Disable a user's account (Platform Admin)
+// (POST /admin/users/{userId}:disable)
+func (_ Unimplemented) DisableUser(w http.ResponseWriter, r *http.Request, userId string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// EnableUser Enable a disabled user's account again (Platform Admin)
+// (POST /admin/users/{userId}:enable)
+func (_ Unimplemented) EnableUser(w http.ResponseWriter, r *http.Request, userId string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1067,6 +3021,18 @@ func (_ Unimplemented) GetOperation(w http.ResponseWriter, r *http.Request, oper
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetOperationEvents Follow an operation as server-sent events (who may read it)
+// (GET /operations/{operationId}/events)
+func (_ Unimplemented) GetOperationEvents(w http.ResponseWriter, r *http.Request, operationId OperationId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ForceOperation Force a Blocked Workspace delete past what holds it (Platform Admin)
+// (POST /operations/{operationId}:force)
+func (_ Unimplemented) ForceOperation(w http.ResponseWriter, r *http.Request, operationId OperationId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // RetryOperation Retry a Failed operation (OrgOwner, OrgAdmin or Platform Admin)
 // (POST /operations/{operationId}:retry)
 func (_ Unimplemented) RetryOperation(w http.ResponseWriter, r *http.Request, operationId OperationId, params RetryOperationParams) {
@@ -1085,6 +3051,12 @@ func (_ Unimplemented) CreateOrganization(w http.ResponseWriter, r *http.Request
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// DeleteOrganization Delete the organization (OrgOwner)
+// (DELETE /organizations/{orgId})
+func (_ Unimplemented) DeleteOrganization(w http.ResponseWriter, r *http.Request, orgId OrgId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // GetOrganization Organization detail (any member)
 // (GET /organizations/{orgId})
 func (_ Unimplemented) GetOrganization(w http.ResponseWriter, r *http.Request, orgId OrgId) {
@@ -1094,6 +3066,48 @@ func (_ Unimplemented) GetOrganization(w http.ResponseWriter, r *http.Request, o
 // PatchOrganization Update display name or description (OrgOwner or OrgAdmin). Slug is immutable.
 // (PATCH /organizations/{orgId})
 func (_ Unimplemented) PatchOrganization(w http.ResponseWriter, r *http.Request, orgId OrgId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListAuditEvents The organization's audit trail, newest first (OrgOwner or OrgAdmin)
+// (GET /organizations/{orgId}/audit-events)
+func (_ Unimplemented) ListAuditEvents(w http.ResponseWriter, r *http.Request, orgId OrgId, params ListAuditEventsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListOrgClusters The clusters the organization is granted, the default first (OrgOwner or OrgAdmin)
+// (GET /organizations/{orgId}/clusters)
+func (_ Unimplemented) ListOrgClusters(w http.ResponseWriter, r *http.Request, orgId OrgId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetOrgCluster One cluster the organization is granted (OrgOwner or OrgAdmin)
+// (GET /organizations/{orgId}/clusters/{clusterId})
+func (_ Unimplemented) GetOrgCluster(w http.ResponseWriter, r *http.Request, orgId OrgId, clusterId ClusterId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetComputeOptions Which compute modes the organization can use on a cluster, and why not (OrgOwner or OrgAdmin)
+// (GET /organizations/{orgId}/clusters/{clusterId}/compute-options)
+func (_ Unimplemented) GetComputeOptions(w http.ResponseWriter, r *http.Request, orgId OrgId, clusterId ClusterId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListOrgDedicatedNodes The nodes dedicated to the organization on a cluster, with their capacity (OrgOwner or OrgAdmin)
+// (GET /organizations/{orgId}/clusters/{clusterId}/dedicated-nodes)
+func (_ Unimplemented) ListOrgDedicatedNodes(w http.ResponseWriter, r *http.Request, orgId OrgId, clusterId ClusterId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListOrgNetworkPools The network pools of the organization's grant on a cluster (OrgOwner or OrgAdmin)
+// (GET /organizations/{orgId}/clusters/{clusterId}/network-pools)
+func (_ Unimplemented) ListOrgNetworkPools(w http.ResponseWriter, r *http.Request, orgId OrgId, clusterId ClusterId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListOrgSharedPools The shared pools of the organization's grant on a cluster, as a summary (OrgOwner or OrgAdmin)
+// (GET /organizations/{orgId}/clusters/{clusterId}/shared-pools)
+func (_ Unimplemented) ListOrgSharedPools(w http.ResponseWriter, r *http.Request, orgId OrgId, clusterId ClusterId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1151,6 +3165,12 @@ func (_ Unimplemented) PatchMember(w http.ResponseWriter, r *http.Request, orgId
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetNetworkPoolAvailability What is left in a network pool of the organization's grants, and its own blocks (OrgOwner or OrgAdmin)
+// (GET /organizations/{orgId}/network-pools/{poolId}/availability)
+func (_ Unimplemented) GetNetworkPoolAvailability(w http.ResponseWriter, r *http.Request, orgId OrgId, poolId PoolId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // GetOwnershipTransfer The ownership transfer waiting in the organization (its owner and its recipient)
 // (GET /organizations/{orgId}/ownership-transfer)
 func (_ Unimplemented) GetOwnershipTransfer(w http.ResponseWriter, r *http.Request, orgId OrgId) {
@@ -1160,6 +3180,24 @@ func (_ Unimplemented) GetOwnershipTransfer(w http.ResponseWriter, r *http.Reque
 // GetUsage What the organization uses, next to its limits (OrgOwner or OrgAdmin)
 // (GET /organizations/{orgId}/usage)
 func (_ Unimplemented) GetUsage(w http.ResponseWriter, r *http.Request, orgId OrgId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListWorkspaces Workspaces of the organization, oldest first
+// (GET /organizations/{orgId}/workspaces)
+func (_ Unimplemented) ListWorkspaces(w http.ResponseWriter, r *http.Request, orgId OrgId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateWorkspace Create a Workspace (OrgOwner or OrgAdmin)
+// (POST /organizations/{orgId}/workspaces)
+func (_ Unimplemented) CreateWorkspace(w http.ResponseWriter, r *http.Request, orgId OrgId, params CreateWorkspaceParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ValidateWorkspace Check a Workspace before creating it (OrgOwner or OrgAdmin)
+// (POST /organizations/{orgId}/workspaces:validate)
+func (_ Unimplemented) ValidateWorkspace(w http.ResponseWriter, r *http.Request, orgId OrgId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1181,6 +3219,114 @@ func (_ Unimplemented) AcceptOwnershipTransfer(w http.ResponseWriter, r *http.Re
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// DeleteWorkspace Delete a Workspace with its Namespaces, workloads and volumes (OrgOwner, OrgAdmin or Platform Admin)
+// (DELETE /workspaces/{workspaceId})
+func (_ Unimplemented) DeleteWorkspace(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, params DeleteWorkspaceParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetWorkspace Workspace detail
+// (GET /workspaces/{workspaceId})
+func (_ Unimplemented) GetWorkspace(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// PatchWorkspace Change a Workspace's display name, quota or namespaceQuota (OrgOwner or OrgAdmin)
+// (PATCH /workspaces/{workspaceId})
+func (_ Unimplemented) PatchWorkspace(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListWorkspaceBindings Groups bound to the Workspace and their role (anyone who sees the Workspace)
+// (GET /workspaces/{workspaceId}/bindings)
+func (_ Unimplemented) ListWorkspaceBindings(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteWorkspaceBinding Take a group's role in the Workspace away (OrgOwner or OrgAdmin)
+// (DELETE /workspaces/{workspaceId}/bindings/{groupId})
+func (_ Unimplemented) DeleteWorkspaceBinding(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, groupId GroupId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// PutWorkspaceBinding Give a group of the organization a role in the Workspace (OrgOwner or OrgAdmin)
+// (PUT /workspaces/{workspaceId}/bindings/{groupId})
+func (_ Unimplemented) PutWorkspaceBinding(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, groupId GroupId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetWorkspaceConsoleLink The web console (Headlamp) of the Workspace's cluster (anyone who sees the Workspace)
+// (GET /workspaces/{workspaceId}/console-link)
+func (_ Unimplemented) GetWorkspaceConsoleLink(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetWorkspaceKubeconfig A kubeconfig for the Workspace's cluster (anyone who sees the Workspace)
+// (GET /workspaces/{workspaceId}/kubeconfig)
+func (_ Unimplemented) GetWorkspaceKubeconfig(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListWorkspaceNamespaces Namespaces of the Workspace, however created (anyone who sees the Workspace)
+// (GET /workspaces/{workspaceId}/namespaces)
+func (_ Unimplemented) ListWorkspaceNamespaces(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateWorkspaceNamespace Create a Namespace (OrgOwner, OrgAdmin, or a member of a group holding TenantOwner)
+// (POST /workspaces/{workspaceId}/namespaces)
+func (_ Unimplemented) CreateWorkspaceNamespace(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, params CreateWorkspaceNamespaceParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteWorkspaceNamespace Delete a Namespace with everything in it (OrgOwner, OrgAdmin, or a member of a group holding TenantOwner)
+// (DELETE /workspaces/{workspaceId}/namespaces/{name})
+func (_ Unimplemented) DeleteWorkspaceNamespace(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, name string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListWorkspaceOperations The Workspace's operations, newest first (anyone who sees it)
+// (GET /workspaces/{workspaceId}/operations)
+func (_ Unimplemented) ListWorkspaceOperations(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, params ListWorkspaceOperationsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListWorkspaceRoutes Routes of the Workspace (anyone who sees the Workspace)
+// (GET /workspaces/{workspaceId}/routes)
+func (_ Unimplemented) ListWorkspaceRoutes(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateWorkspaceRoute Publish a Service of the Workspace on the apps domain (OrgOwner, OrgAdmin, or a member of a group holding TenantOwner)
+// (POST /workspaces/{workspaceId}/routes)
+func (_ Unimplemented) CreateWorkspaceRoute(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, params CreateWorkspaceRouteParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteWorkspaceRoute Take a Route down (OrgOwner, OrgAdmin, or a member of a group holding TenantOwner)
+// (DELETE /workspaces/{workspaceId}/routes/{routeId})
+func (_ Unimplemented) DeleteWorkspaceRoute(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, routeId string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetWorkspaceUsage What the Workspace's Pods use of its quota, in all and per Namespace (anyone who sees it)
+// (GET /workspaces/{workspaceId}/usage)
+func (_ Unimplemented) GetWorkspaceUsage(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CordonWorkspace Freeze a Workspace (OrgOwner or OrgAdmin)
+// (POST /workspaces/{workspaceId}:cordon)
+func (_ Unimplemented) CordonWorkspace(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UncordonWorkspace Unfreeze a Cordoned Workspace (OrgOwner or OrgAdmin)
+// (POST /workspaces/{workspaceId}:uncordon)
+func (_ Unimplemented) UncordonWorkspace(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // ServerInterfaceWrapper converts contexts to parameters.
 type ServerInterfaceWrapper struct {
 	Handler            ServerInterface
@@ -1189,6 +3335,546 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// ListAdminClusterGrants operation middleware
+func (siw *ServerInterfaceWrapper) ListAdminClusterGrants(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListAdminClusterGrantsParams
+
+	// ------------- Optional query parameter "clusterId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "clusterId", r.URL.Query(), &params.ClusterId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "clusterId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "clusterId", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAdminClusterGrants(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListAdminClusters operation middleware
+func (siw *ServerInterfaceWrapper) ListAdminClusters(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAdminClusters(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RegisterCluster operation middleware
+func (siw *ServerInterfaceWrapper) RegisterCluster(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RegisterClusterParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKeyRequired
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RegisterCluster(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteCluster operation middleware
+func (siw *ServerInterfaceWrapper) DeleteCluster(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "clusterId" -------------
+	var clusterId ClusterId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "clusterId", chi.URLParam(r, "clusterId"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "clusterId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteCluster(w, r, clusterId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PatchCluster operation middleware
+func (siw *ServerInterfaceWrapper) PatchCluster(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "clusterId" -------------
+	var clusterId ClusterId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "clusterId", chi.URLParam(r, "clusterId"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "clusterId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PatchCluster(w, r, clusterId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListNetworkPools operation middleware
+func (siw *ServerInterfaceWrapper) ListNetworkPools(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "clusterId" -------------
+	var clusterId ClusterId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "clusterId", chi.URLParam(r, "clusterId"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "clusterId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListNetworkPools(w, r, clusterId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateNetworkPool operation middleware
+func (siw *ServerInterfaceWrapper) CreateNetworkPool(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "clusterId" -------------
+	var clusterId ClusterId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "clusterId", chi.URLParam(r, "clusterId"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "clusterId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateNetworkPoolParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKeyRequired
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateNetworkPool(w, r, clusterId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PatchNetworkPool operation middleware
+func (siw *ServerInterfaceWrapper) PatchNetworkPool(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "clusterId" -------------
+	var clusterId ClusterId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "clusterId", chi.URLParam(r, "clusterId"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "clusterId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "poolId" -------------
+	var poolId PoolId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "poolId", chi.URLParam(r, "poolId"), &poolId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "poolId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PatchNetworkPool(w, r, clusterId, poolId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListClusterNodes operation middleware
+func (siw *ServerInterfaceWrapper) ListClusterNodes(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "clusterId" -------------
+	var clusterId ClusterId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "clusterId", chi.URLParam(r, "clusterId"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "clusterId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListClusterNodes(w, r, clusterId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListSharedPools operation middleware
+func (siw *ServerInterfaceWrapper) ListSharedPools(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "clusterId" -------------
+	var clusterId ClusterId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "clusterId", chi.URLParam(r, "clusterId"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "clusterId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListSharedPools(w, r, clusterId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateSharedPool operation middleware
+func (siw *ServerInterfaceWrapper) CreateSharedPool(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "clusterId" -------------
+	var clusterId ClusterId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "clusterId", chi.URLParam(r, "clusterId"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "clusterId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateSharedPoolParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKeyRequired
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateSharedPool(w, r, clusterId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutSharedPool operation middleware
+func (siw *ServerInterfaceWrapper) PutSharedPool(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "clusterId" -------------
+	var clusterId ClusterId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "clusterId", chi.URLParam(r, "clusterId"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "clusterId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "poolId" -------------
+	var poolId PoolId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "poolId", chi.URLParam(r, "poolId"), &poolId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "poolId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutSharedPool(w, r, clusterId, poolId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetPlatformHealth operation middleware
+func (siw *ServerInterfaceWrapper) GetPlatformHealth(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPlatformHealth(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetOnboardingPolicy operation middleware
+func (siw *ServerInterfaceWrapper) GetOnboardingPolicy(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetOnboardingPolicy(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutOnboardingPolicy operation middleware
+func (siw *ServerInterfaceWrapper) PutOnboardingPolicy(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutOnboardingPolicy(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListAdminOperations operation middleware
+func (siw *ServerInterfaceWrapper) ListAdminOperations(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListAdminOperationsParams
+
+	// ------------- Optional query parameter "state" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "state", r.URL.Query(), &params.State, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "state"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "state", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "attention" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "attention", r.URL.Query(), &params.Attention, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "attention"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "attention", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAdminOperations(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // AdminListOrganizations operation middleware
 func (siw *ServerInterfaceWrapper) AdminListOrganizations(w http.ResponseWriter, r *http.Request) {
@@ -1240,6 +3926,234 @@ func (siw *ServerInterfaceWrapper) AdminListOrganizations(w http.ResponseWriter,
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AdminListOrganizations(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateAdminOrganization operation middleware
+func (siw *ServerInterfaceWrapper) CreateAdminOrganization(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateAdminOrganizationParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKeyRequired
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateAdminOrganization(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteAdminOrganization operation middleware
+func (siw *ServerInterfaceWrapper) DeleteAdminOrganization(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "orgId" -------------
+	var orgId AdminOrgId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "orgId", chi.URLParam(r, "orgId"), &orgId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "orgId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteAdminOrganization(w, r, orgId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetAdminOrganization operation middleware
+func (siw *ServerInterfaceWrapper) GetAdminOrganization(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "orgId" -------------
+	var orgId AdminOrgId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "orgId", chi.URLParam(r, "orgId"), &orgId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "orgId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAdminOrganization(w, r, orgId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteClusterGrant operation middleware
+func (siw *ServerInterfaceWrapper) DeleteClusterGrant(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "orgId" -------------
+	var orgId AdminOrgId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "orgId", chi.URLParam(r, "orgId"), &orgId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "orgId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "clusterId" -------------
+	var clusterId ClusterId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "clusterId", chi.URLParam(r, "clusterId"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "clusterId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteClusterGrant(w, r, orgId, clusterId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutClusterGrant operation middleware
+func (siw *ServerInterfaceWrapper) PutClusterGrant(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "orgId" -------------
+	var orgId AdminOrgId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "orgId", chi.URLParam(r, "orgId"), &orgId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "orgId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "clusterId" -------------
+	var clusterId ClusterId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "clusterId", chi.URLParam(r, "clusterId"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "clusterId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutClusterGrant(w, r, orgId, clusterId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutDedicatedNodes operation middleware
+func (siw *ServerInterfaceWrapper) PutDedicatedNodes(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "orgId" -------------
+	var orgId AdminOrgId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "orgId", chi.URLParam(r, "orgId"), &orgId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "orgId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "clusterId" -------------
+	var clusterId ClusterId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "clusterId", chi.URLParam(r, "clusterId"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "clusterId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutDedicatedNodes(w, r, orgId, clusterId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutAdminEntitlement operation middleware
+func (siw *ServerInterfaceWrapper) PutAdminEntitlement(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "orgId" -------------
+	var orgId AdminOrgId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "orgId", chi.URLParam(r, "orgId"), &orgId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "orgId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutAdminEntitlement(w, r, orgId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1344,6 +4258,130 @@ func (siw *ServerInterfaceWrapper) RejectOrganization(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RejectOrganization(w, r, orgId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListAdminUsers operation middleware
+func (siw *ServerInterfaceWrapper) ListAdminUsers(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListAdminUsersParams
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAdminUsers(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DisableUser operation middleware
+func (siw *ServerInterfaceWrapper) DisableUser(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "userId" -------------
+	var userId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "userId", chi.URLParam(r, "userId"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "userId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DisableUser(w, r, userId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// EnableUser operation middleware
+func (siw *ServerInterfaceWrapper) EnableUser(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "userId" -------------
+	var userId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "userId", chi.URLParam(r, "userId"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "userId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.EnableUser(w, r, userId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1617,6 +4655,58 @@ func (siw *ServerInterfaceWrapper) GetOperation(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// GetOperationEvents operation middleware
+func (siw *ServerInterfaceWrapper) GetOperationEvents(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "operationId" -------------
+	var operationId OperationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "operationId", chi.URLParam(r, "operationId"), &operationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "operationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetOperationEvents(w, r, operationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ForceOperation operation middleware
+func (siw *ServerInterfaceWrapper) ForceOperation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "operationId" -------------
+	var operationId OperationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "operationId", chi.URLParam(r, "operationId"), &operationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "operationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ForceOperation(w, r, operationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // RetryOperation operation middleware
 func (siw *ServerInterfaceWrapper) RetryOperation(w http.ResponseWriter, r *http.Request) {
 
@@ -1754,6 +4844,32 @@ func (siw *ServerInterfaceWrapper) CreateOrganization(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
+// DeleteOrganization operation middleware
+func (siw *ServerInterfaceWrapper) DeleteOrganization(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "orgId" -------------
+	var orgId OrgId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "orgId", chi.URLParam(r, "orgId"), &orgId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "orgId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteOrganization(w, r, orgId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetOrganization operation middleware
 func (siw *ServerInterfaceWrapper) GetOrganization(w http.ResponseWriter, r *http.Request) {
 
@@ -1797,6 +4913,262 @@ func (siw *ServerInterfaceWrapper) PatchOrganization(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.PatchOrganization(w, r, orgId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListAuditEvents operation middleware
+func (siw *ServerInterfaceWrapper) ListAuditEvents(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "orgId" -------------
+	var orgId OrgId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "orgId", chi.URLParam(r, "orgId"), &orgId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "orgId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListAuditEventsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAuditEvents(w, r, orgId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListOrgClusters operation middleware
+func (siw *ServerInterfaceWrapper) ListOrgClusters(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "orgId" -------------
+	var orgId OrgId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "orgId", chi.URLParam(r, "orgId"), &orgId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "orgId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListOrgClusters(w, r, orgId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetOrgCluster operation middleware
+func (siw *ServerInterfaceWrapper) GetOrgCluster(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "orgId" -------------
+	var orgId OrgId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "orgId", chi.URLParam(r, "orgId"), &orgId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "orgId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "clusterId" -------------
+	var clusterId ClusterId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "clusterId", chi.URLParam(r, "clusterId"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "clusterId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetOrgCluster(w, r, orgId, clusterId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetComputeOptions operation middleware
+func (siw *ServerInterfaceWrapper) GetComputeOptions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "orgId" -------------
+	var orgId OrgId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "orgId", chi.URLParam(r, "orgId"), &orgId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "orgId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "clusterId" -------------
+	var clusterId ClusterId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "clusterId", chi.URLParam(r, "clusterId"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "clusterId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetComputeOptions(w, r, orgId, clusterId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListOrgDedicatedNodes operation middleware
+func (siw *ServerInterfaceWrapper) ListOrgDedicatedNodes(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "orgId" -------------
+	var orgId OrgId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "orgId", chi.URLParam(r, "orgId"), &orgId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "orgId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "clusterId" -------------
+	var clusterId ClusterId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "clusterId", chi.URLParam(r, "clusterId"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "clusterId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListOrgDedicatedNodes(w, r, orgId, clusterId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListOrgNetworkPools operation middleware
+func (siw *ServerInterfaceWrapper) ListOrgNetworkPools(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "orgId" -------------
+	var orgId OrgId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "orgId", chi.URLParam(r, "orgId"), &orgId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "orgId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "clusterId" -------------
+	var clusterId ClusterId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "clusterId", chi.URLParam(r, "clusterId"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "clusterId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListOrgNetworkPools(w, r, orgId, clusterId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListOrgSharedPools operation middleware
+func (siw *ServerInterfaceWrapper) ListOrgSharedPools(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "orgId" -------------
+	var orgId OrgId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "orgId", chi.URLParam(r, "orgId"), &orgId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "orgId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "clusterId" -------------
+	var clusterId ClusterId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "clusterId", chi.URLParam(r, "clusterId"), &clusterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "clusterId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListOrgSharedPools(w, r, orgId, clusterId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2168,6 +5540,41 @@ func (siw *ServerInterfaceWrapper) PatchMember(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// GetNetworkPoolAvailability operation middleware
+func (siw *ServerInterfaceWrapper) GetNetworkPoolAvailability(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "orgId" -------------
+	var orgId OrgId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "orgId", chi.URLParam(r, "orgId"), &orgId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "orgId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "poolId" -------------
+	var poolId PoolId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "poolId", chi.URLParam(r, "poolId"), &poolId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "poolId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetNetworkPoolAvailability(w, r, orgId, poolId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetOwnershipTransfer operation middleware
 func (siw *ServerInterfaceWrapper) GetOwnershipTransfer(w http.ResponseWriter, r *http.Request) {
 
@@ -2211,6 +5618,112 @@ func (siw *ServerInterfaceWrapper) GetUsage(w http.ResponseWriter, r *http.Reque
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetUsage(w, r, orgId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListWorkspaces operation middleware
+func (siw *ServerInterfaceWrapper) ListWorkspaces(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "orgId" -------------
+	var orgId OrgId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "orgId", chi.URLParam(r, "orgId"), &orgId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "orgId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListWorkspaces(w, r, orgId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateWorkspace operation middleware
+func (siw *ServerInterfaceWrapper) CreateWorkspace(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "orgId" -------------
+	var orgId OrgId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "orgId", chi.URLParam(r, "orgId"), &orgId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "orgId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateWorkspaceParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKeyRequired
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateWorkspace(w, r, orgId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ValidateWorkspace operation middleware
+func (siw *ServerInterfaceWrapper) ValidateWorkspace(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "orgId" -------------
+	var orgId OrgId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "orgId", chi.URLParam(r, "orgId"), &orgId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "orgId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ValidateWorkspace(w, r, orgId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2289,6 +5802,603 @@ func (siw *ServerInterfaceWrapper) AcceptOwnershipTransfer(w http.ResponseWriter
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AcceptOwnershipTransfer(w, r, transferId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteWorkspace operation middleware
+func (siw *ServerInterfaceWrapper) DeleteWorkspace(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workspaceId" -------------
+	var workspaceId WorkspaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspaceId", chi.URLParam(r, "workspaceId"), &workspaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspaceId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteWorkspaceParams
+
+	// ------------- Required query parameter "confirmName" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "confirmName", r.URL.Query(), &params.ConfirmName, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "confirmName"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "confirmName", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteWorkspace(w, r, workspaceId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetWorkspace operation middleware
+func (siw *ServerInterfaceWrapper) GetWorkspace(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workspaceId" -------------
+	var workspaceId WorkspaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspaceId", chi.URLParam(r, "workspaceId"), &workspaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetWorkspace(w, r, workspaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PatchWorkspace operation middleware
+func (siw *ServerInterfaceWrapper) PatchWorkspace(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workspaceId" -------------
+	var workspaceId WorkspaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspaceId", chi.URLParam(r, "workspaceId"), &workspaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PatchWorkspace(w, r, workspaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListWorkspaceBindings operation middleware
+func (siw *ServerInterfaceWrapper) ListWorkspaceBindings(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workspaceId" -------------
+	var workspaceId WorkspaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspaceId", chi.URLParam(r, "workspaceId"), &workspaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListWorkspaceBindings(w, r, workspaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteWorkspaceBinding operation middleware
+func (siw *ServerInterfaceWrapper) DeleteWorkspaceBinding(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workspaceId" -------------
+	var workspaceId WorkspaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspaceId", chi.URLParam(r, "workspaceId"), &workspaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "groupId" -------------
+	var groupId GroupId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "groupId", chi.URLParam(r, "groupId"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "groupId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteWorkspaceBinding(w, r, workspaceId, groupId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutWorkspaceBinding operation middleware
+func (siw *ServerInterfaceWrapper) PutWorkspaceBinding(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workspaceId" -------------
+	var workspaceId WorkspaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspaceId", chi.URLParam(r, "workspaceId"), &workspaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "groupId" -------------
+	var groupId GroupId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "groupId", chi.URLParam(r, "groupId"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "groupId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutWorkspaceBinding(w, r, workspaceId, groupId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetWorkspaceConsoleLink operation middleware
+func (siw *ServerInterfaceWrapper) GetWorkspaceConsoleLink(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workspaceId" -------------
+	var workspaceId WorkspaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspaceId", chi.URLParam(r, "workspaceId"), &workspaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetWorkspaceConsoleLink(w, r, workspaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetWorkspaceKubeconfig operation middleware
+func (siw *ServerInterfaceWrapper) GetWorkspaceKubeconfig(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workspaceId" -------------
+	var workspaceId WorkspaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspaceId", chi.URLParam(r, "workspaceId"), &workspaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetWorkspaceKubeconfig(w, r, workspaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListWorkspaceNamespaces operation middleware
+func (siw *ServerInterfaceWrapper) ListWorkspaceNamespaces(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workspaceId" -------------
+	var workspaceId WorkspaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspaceId", chi.URLParam(r, "workspaceId"), &workspaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListWorkspaceNamespaces(w, r, workspaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateWorkspaceNamespace operation middleware
+func (siw *ServerInterfaceWrapper) CreateWorkspaceNamespace(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workspaceId" -------------
+	var workspaceId WorkspaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspaceId", chi.URLParam(r, "workspaceId"), &workspaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspaceId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateWorkspaceNamespaceParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateWorkspaceNamespace(w, r, workspaceId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteWorkspaceNamespace operation middleware
+func (siw *ServerInterfaceWrapper) DeleteWorkspaceNamespace(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workspaceId" -------------
+	var workspaceId WorkspaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspaceId", chi.URLParam(r, "workspaceId"), &workspaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "name" -------------
+	var name string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteWorkspaceNamespace(w, r, workspaceId, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListWorkspaceOperations operation middleware
+func (siw *ServerInterfaceWrapper) ListWorkspaceOperations(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workspaceId" -------------
+	var workspaceId WorkspaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspaceId", chi.URLParam(r, "workspaceId"), &workspaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspaceId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListWorkspaceOperationsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListWorkspaceOperations(w, r, workspaceId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListWorkspaceRoutes operation middleware
+func (siw *ServerInterfaceWrapper) ListWorkspaceRoutes(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workspaceId" -------------
+	var workspaceId WorkspaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspaceId", chi.URLParam(r, "workspaceId"), &workspaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListWorkspaceRoutes(w, r, workspaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateWorkspaceRoute operation middleware
+func (siw *ServerInterfaceWrapper) CreateWorkspaceRoute(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workspaceId" -------------
+	var workspaceId WorkspaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspaceId", chi.URLParam(r, "workspaceId"), &workspaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspaceId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateWorkspaceRouteParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateWorkspaceRoute(w, r, workspaceId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteWorkspaceRoute operation middleware
+func (siw *ServerInterfaceWrapper) DeleteWorkspaceRoute(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workspaceId" -------------
+	var workspaceId WorkspaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspaceId", chi.URLParam(r, "workspaceId"), &workspaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "routeId" -------------
+	var routeId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "routeId", chi.URLParam(r, "routeId"), &routeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "routeId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteWorkspaceRoute(w, r, workspaceId, routeId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetWorkspaceUsage operation middleware
+func (siw *ServerInterfaceWrapper) GetWorkspaceUsage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workspaceId" -------------
+	var workspaceId WorkspaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspaceId", chi.URLParam(r, "workspaceId"), &workspaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetWorkspaceUsage(w, r, workspaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CordonWorkspace operation middleware
+func (siw *ServerInterfaceWrapper) CordonWorkspace(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workspaceId" -------------
+	var workspaceId WorkspaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspaceId", chi.URLParam(r, "workspaceId"), &workspaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CordonWorkspace(w, r, workspaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UncordonWorkspace operation middleware
+func (siw *ServerInterfaceWrapper) UncordonWorkspace(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workspaceId" -------------
+	var workspaceId WorkspaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspaceId", chi.URLParam(r, "workspaceId"), &workspaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UncordonWorkspace(w, r, workspaceId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2421,6 +6531,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/organizations", wrapper.CreateOrganization)
 	})
 	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/organizations/{orgId}", wrapper.DeleteOrganization)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/organizations/{orgId}", wrapper.GetOrganization)
 	})
 	r.Group(func(r chi.Router) {
@@ -2431,6 +6544,27 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/organizations/{orgId}/usage", wrapper.GetUsage)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/organizations/{orgId}/clusters", wrapper.ListOrgClusters)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/organizations/{orgId}/clusters/{clusterId}", wrapper.GetOrgCluster)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/organizations/{orgId}/clusters/{clusterId}/compute-options", wrapper.GetComputeOptions)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/organizations/{orgId}/clusters/{clusterId}/shared-pools", wrapper.ListOrgSharedPools)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/organizations/{orgId}/clusters/{clusterId}/dedicated-nodes", wrapper.ListOrgDedicatedNodes)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/organizations/{orgId}/clusters/{clusterId}/network-pools", wrapper.ListOrgNetworkPools)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/organizations/{orgId}/network-pools/{poolId}/availability", wrapper.GetNetworkPoolAvailability)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/organizations/{orgId}/invitations", wrapper.ListInvitations)
@@ -2490,13 +6624,163 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/groups/{groupId}/members/{userId}", wrapper.AddGroupMember)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/organizations/{orgId}/workspaces", wrapper.ListWorkspaces)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/organizations/{orgId}/workspaces", wrapper.CreateWorkspace)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/organizations/{orgId}/workspaces:validate", wrapper.ValidateWorkspace)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/organizations/{orgId}/audit-events", wrapper.ListAuditEvents)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/workspaces/{workspaceId}", wrapper.DeleteWorkspace)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/workspaces/{workspaceId}", wrapper.GetWorkspace)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/workspaces/{workspaceId}", wrapper.PatchWorkspace)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/workspaces/{workspaceId}:cordon", wrapper.CordonWorkspace)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/workspaces/{workspaceId}:uncordon", wrapper.UncordonWorkspace)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/workspaces/{workspaceId}/usage", wrapper.GetWorkspaceUsage)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/workspaces/{workspaceId}/operations", wrapper.ListWorkspaceOperations)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/workspaces/{workspaceId}/routes", wrapper.ListWorkspaceRoutes)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/workspaces/{workspaceId}/routes", wrapper.CreateWorkspaceRoute)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/workspaces/{workspaceId}/routes/{routeId}", wrapper.DeleteWorkspaceRoute)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/workspaces/{workspaceId}/kubeconfig", wrapper.GetWorkspaceKubeconfig)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/workspaces/{workspaceId}/console-link", wrapper.GetWorkspaceConsoleLink)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/workspaces/{workspaceId}/bindings", wrapper.ListWorkspaceBindings)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/workspaces/{workspaceId}/bindings/{groupId}", wrapper.DeleteWorkspaceBinding)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/workspaces/{workspaceId}/bindings/{groupId}", wrapper.PutWorkspaceBinding)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/workspaces/{workspaceId}/namespaces", wrapper.ListWorkspaceNamespaces)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/workspaces/{workspaceId}/namespaces", wrapper.CreateWorkspaceNamespace)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/workspaces/{workspaceId}/namespaces/{name}", wrapper.DeleteWorkspaceNamespace)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/operations/{operationId}", wrapper.GetOperation)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/operations/{operationId}:retry", wrapper.RetryOperation)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/operations/{operationId}/events", wrapper.GetOperationEvents)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/operations/{operationId}:force", wrapper.ForceOperation)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/organizations", wrapper.AdminListOrganizations)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/organizations", wrapper.CreateAdminOrganization)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/admin/organizations/{orgId}", wrapper.DeleteAdminOrganization)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/organizations/{orgId}", wrapper.GetAdminOrganization)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/organizations/{orgId}/entitlement", wrapper.PutAdminEntitlement)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/users", wrapper.ListAdminUsers)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/users/{userId}:disable", wrapper.DisableUser)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/users/{userId}:enable", wrapper.EnableUser)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/admin/organizations/{orgId}/cluster-grants/{clusterId}", wrapper.DeleteClusterGrant)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/organizations/{orgId}/cluster-grants/{clusterId}", wrapper.PutClusterGrant)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/cluster-grants", wrapper.ListAdminClusterGrants)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/clusters", wrapper.ListAdminClusters)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/clusters", wrapper.RegisterCluster)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/admin/clusters/{clusterId}", wrapper.DeleteCluster)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/admin/clusters/{clusterId}", wrapper.PatchCluster)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/clusters/{clusterId}/nodes", wrapper.ListClusterNodes)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/clusters/{clusterId}/shared-pools", wrapper.ListSharedPools)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/clusters/{clusterId}/shared-pools", wrapper.CreateSharedPool)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/clusters/{clusterId}/shared-pools/{poolId}", wrapper.PutSharedPool)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/clusters/{clusterId}/network-pools", wrapper.ListNetworkPools)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/clusters/{clusterId}/network-pools", wrapper.CreateNetworkPool)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/admin/clusters/{clusterId}/network-pools/{poolId}", wrapper.PatchNetworkPool)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/organizations/{orgId}/cluster-grants/{clusterId}/dedicated-nodes", wrapper.PutDedicatedNodes)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/health", wrapper.GetPlatformHealth)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/onboarding-policy", wrapper.GetOnboardingPolicy)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/onboarding-policy", wrapper.PutOnboardingPolicy)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/operations", wrapper.ListAdminOperations)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/organizations/{orgId}:approve", wrapper.ApproveOrganization)
@@ -2521,6 +6805,1325 @@ type RateLimitedJSONResponse struct {
 	Body ErrorResponse
 
 	Headers RateLimitedResponseHeaders
+}
+
+type ListAdminClusterGrantsRequestObject struct {
+	Params ListAdminClusterGrantsParams
+}
+
+type ListAdminClusterGrantsResponseObject interface {
+	VisitListAdminClusterGrantsResponse(w http.ResponseWriter) error
+}
+
+type ListAdminClusterGrants200JSONResponse AdminClusterGrantList
+
+func (response ListAdminClusterGrants200JSONResponse) VisitListAdminClusterGrantsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAdminClusterGrants400JSONResponse struct{ ErrorJSONResponse }
+
+func (response ListAdminClusterGrants400JSONResponse) VisitListAdminClusterGrantsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAdminClusterGrants401JSONResponse ErrorResponse
+
+func (response ListAdminClusterGrants401JSONResponse) VisitListAdminClusterGrantsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAdminClusterGrants403JSONResponse ErrorResponse
+
+func (response ListAdminClusterGrants403JSONResponse) VisitListAdminClusterGrantsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAdminClustersRequestObject struct {
+}
+
+type ListAdminClustersResponseObject interface {
+	VisitListAdminClustersResponse(w http.ResponseWriter) error
+}
+
+type ListAdminClusters200JSONResponse AdminClusterList
+
+func (response ListAdminClusters200JSONResponse) VisitListAdminClustersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAdminClusters401JSONResponse struct{ ErrorJSONResponse }
+
+func (response ListAdminClusters401JSONResponse) VisitListAdminClustersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAdminClusters403JSONResponse ErrorResponse
+
+func (response ListAdminClusters403JSONResponse) VisitListAdminClustersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RegisterClusterRequestObject struct {
+	Params RegisterClusterParams
+	Body   *RegisterClusterJSONRequestBody
+}
+
+type RegisterClusterResponseObject interface {
+	VisitRegisterClusterResponse(w http.ResponseWriter) error
+}
+
+type RegisterCluster201JSONResponse AdminCluster
+
+func (response RegisterCluster201JSONResponse) VisitRegisterClusterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RegisterCluster400JSONResponse struct{ ErrorJSONResponse }
+
+func (response RegisterCluster400JSONResponse) VisitRegisterClusterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RegisterCluster401JSONResponse ErrorResponse
+
+func (response RegisterCluster401JSONResponse) VisitRegisterClusterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RegisterCluster403JSONResponse ErrorResponse
+
+func (response RegisterCluster403JSONResponse) VisitRegisterClusterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RegisterCluster409JSONResponse ErrorResponse
+
+func (response RegisterCluster409JSONResponse) VisitRegisterClusterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RegisterCluster422JSONResponse struct {
+	IdempotencyKeyReusedJSONResponse
+}
+
+func (response RegisterCluster422JSONResponse) VisitRegisterClusterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RegisterCluster429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response RegisterCluster429JSONResponse) VisitRegisterClusterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteClusterRequestObject struct {
+	ClusterId ClusterId `json:"clusterId"`
+}
+
+type DeleteClusterResponseObject interface {
+	VisitDeleteClusterResponse(w http.ResponseWriter) error
+}
+
+type DeleteCluster204Response struct {
+}
+
+func (response DeleteCluster204Response) VisitDeleteClusterResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteCluster401JSONResponse struct{ ErrorJSONResponse }
+
+func (response DeleteCluster401JSONResponse) VisitDeleteClusterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteCluster403JSONResponse ErrorResponse
+
+func (response DeleteCluster403JSONResponse) VisitDeleteClusterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteCluster404JSONResponse ErrorResponse
+
+func (response DeleteCluster404JSONResponse) VisitDeleteClusterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteCluster409JSONResponse ErrorResponse
+
+func (response DeleteCluster409JSONResponse) VisitDeleteClusterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteCluster429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response DeleteCluster429JSONResponse) VisitDeleteClusterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchClusterRequestObject struct {
+	ClusterId ClusterId `json:"clusterId"`
+	Body      *PatchClusterJSONRequestBody
+}
+
+type PatchClusterResponseObject interface {
+	VisitPatchClusterResponse(w http.ResponseWriter) error
+}
+
+type PatchCluster200JSONResponse AdminCluster
+
+func (response PatchCluster200JSONResponse) VisitPatchClusterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchCluster400JSONResponse struct{ ErrorJSONResponse }
+
+func (response PatchCluster400JSONResponse) VisitPatchClusterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchCluster401JSONResponse ErrorResponse
+
+func (response PatchCluster401JSONResponse) VisitPatchClusterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchCluster403JSONResponse ErrorResponse
+
+func (response PatchCluster403JSONResponse) VisitPatchClusterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchCluster404JSONResponse ErrorResponse
+
+func (response PatchCluster404JSONResponse) VisitPatchClusterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchCluster409JSONResponse ErrorResponse
+
+func (response PatchCluster409JSONResponse) VisitPatchClusterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchCluster429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response PatchCluster429JSONResponse) VisitPatchClusterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListNetworkPoolsRequestObject struct {
+	ClusterId ClusterId `json:"clusterId"`
+}
+
+type ListNetworkPoolsResponseObject interface {
+	VisitListNetworkPoolsResponse(w http.ResponseWriter) error
+}
+
+type ListNetworkPools200JSONResponse NetworkPoolList
+
+func (response ListNetworkPools200JSONResponse) VisitListNetworkPoolsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListNetworkPools401JSONResponse struct{ ErrorJSONResponse }
+
+func (response ListNetworkPools401JSONResponse) VisitListNetworkPoolsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListNetworkPools403JSONResponse ErrorResponse
+
+func (response ListNetworkPools403JSONResponse) VisitListNetworkPoolsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListNetworkPools404JSONResponse ErrorResponse
+
+func (response ListNetworkPools404JSONResponse) VisitListNetworkPoolsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateNetworkPoolRequestObject struct {
+	ClusterId ClusterId `json:"clusterId"`
+	Params    CreateNetworkPoolParams
+	Body      *CreateNetworkPoolJSONRequestBody
+}
+
+type CreateNetworkPoolResponseObject interface {
+	VisitCreateNetworkPoolResponse(w http.ResponseWriter) error
+}
+
+type CreateNetworkPool201JSONResponse NetworkPool
+
+func (response CreateNetworkPool201JSONResponse) VisitCreateNetworkPoolResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateNetworkPool400JSONResponse struct{ ErrorJSONResponse }
+
+func (response CreateNetworkPool400JSONResponse) VisitCreateNetworkPoolResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateNetworkPool401JSONResponse ErrorResponse
+
+func (response CreateNetworkPool401JSONResponse) VisitCreateNetworkPoolResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateNetworkPool403JSONResponse ErrorResponse
+
+func (response CreateNetworkPool403JSONResponse) VisitCreateNetworkPoolResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateNetworkPool404JSONResponse ErrorResponse
+
+func (response CreateNetworkPool404JSONResponse) VisitCreateNetworkPoolResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateNetworkPool409JSONResponse ErrorResponse
+
+func (response CreateNetworkPool409JSONResponse) VisitCreateNetworkPoolResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateNetworkPool422JSONResponse struct {
+	IdempotencyKeyReusedJSONResponse
+}
+
+func (response CreateNetworkPool422JSONResponse) VisitCreateNetworkPoolResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateNetworkPool429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response CreateNetworkPool429JSONResponse) VisitCreateNetworkPoolResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchNetworkPoolRequestObject struct {
+	ClusterId ClusterId `json:"clusterId"`
+	PoolId    PoolId    `json:"poolId"`
+	Body      *PatchNetworkPoolJSONRequestBody
+}
+
+type PatchNetworkPoolResponseObject interface {
+	VisitPatchNetworkPoolResponse(w http.ResponseWriter) error
+}
+
+type PatchNetworkPool200JSONResponse NetworkPool
+
+func (response PatchNetworkPool200JSONResponse) VisitPatchNetworkPoolResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchNetworkPool400JSONResponse struct{ ErrorJSONResponse }
+
+func (response PatchNetworkPool400JSONResponse) VisitPatchNetworkPoolResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchNetworkPool401JSONResponse ErrorResponse
+
+func (response PatchNetworkPool401JSONResponse) VisitPatchNetworkPoolResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchNetworkPool403JSONResponse ErrorResponse
+
+func (response PatchNetworkPool403JSONResponse) VisitPatchNetworkPoolResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchNetworkPool404JSONResponse ErrorResponse
+
+func (response PatchNetworkPool404JSONResponse) VisitPatchNetworkPoolResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchNetworkPool409JSONResponse ErrorResponse
+
+func (response PatchNetworkPool409JSONResponse) VisitPatchNetworkPoolResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchNetworkPool429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response PatchNetworkPool429JSONResponse) VisitPatchNetworkPoolResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListClusterNodesRequestObject struct {
+	ClusterId ClusterId `json:"clusterId"`
+}
+
+type ListClusterNodesResponseObject interface {
+	VisitListClusterNodesResponse(w http.ResponseWriter) error
+}
+
+type ListClusterNodes200JSONResponse ClusterNodeList
+
+func (response ListClusterNodes200JSONResponse) VisitListClusterNodesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListClusterNodes401JSONResponse struct{ ErrorJSONResponse }
+
+func (response ListClusterNodes401JSONResponse) VisitListClusterNodesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListClusterNodes403JSONResponse ErrorResponse
+
+func (response ListClusterNodes403JSONResponse) VisitListClusterNodesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListClusterNodes404JSONResponse ErrorResponse
+
+func (response ListClusterNodes404JSONResponse) VisitListClusterNodesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSharedPoolsRequestObject struct {
+	ClusterId ClusterId `json:"clusterId"`
+}
+
+type ListSharedPoolsResponseObject interface {
+	VisitListSharedPoolsResponse(w http.ResponseWriter) error
+}
+
+type ListSharedPools200JSONResponse SharedPoolList
+
+func (response ListSharedPools200JSONResponse) VisitListSharedPoolsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSharedPools401JSONResponse struct{ ErrorJSONResponse }
+
+func (response ListSharedPools401JSONResponse) VisitListSharedPoolsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSharedPools403JSONResponse ErrorResponse
+
+func (response ListSharedPools403JSONResponse) VisitListSharedPoolsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSharedPools404JSONResponse ErrorResponse
+
+func (response ListSharedPools404JSONResponse) VisitListSharedPoolsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSharedPoolRequestObject struct {
+	ClusterId ClusterId `json:"clusterId"`
+	Params    CreateSharedPoolParams
+	Body      *CreateSharedPoolJSONRequestBody
+}
+
+type CreateSharedPoolResponseObject interface {
+	VisitCreateSharedPoolResponse(w http.ResponseWriter) error
+}
+
+type CreateSharedPool201JSONResponse SharedPool
+
+func (response CreateSharedPool201JSONResponse) VisitCreateSharedPoolResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSharedPool400JSONResponse struct{ ErrorJSONResponse }
+
+func (response CreateSharedPool400JSONResponse) VisitCreateSharedPoolResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSharedPool401JSONResponse ErrorResponse
+
+func (response CreateSharedPool401JSONResponse) VisitCreateSharedPoolResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSharedPool403JSONResponse ErrorResponse
+
+func (response CreateSharedPool403JSONResponse) VisitCreateSharedPoolResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSharedPool404JSONResponse ErrorResponse
+
+func (response CreateSharedPool404JSONResponse) VisitCreateSharedPoolResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSharedPool409JSONResponse ErrorResponse
+
+func (response CreateSharedPool409JSONResponse) VisitCreateSharedPoolResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSharedPool422JSONResponse struct {
+	IdempotencyKeyReusedJSONResponse
+}
+
+func (response CreateSharedPool422JSONResponse) VisitCreateSharedPoolResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSharedPool429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response CreateSharedPool429JSONResponse) VisitCreateSharedPoolResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutSharedPoolRequestObject struct {
+	ClusterId ClusterId `json:"clusterId"`
+	PoolId    PoolId    `json:"poolId"`
+	Body      *PutSharedPoolJSONRequestBody
+}
+
+type PutSharedPoolResponseObject interface {
+	VisitPutSharedPoolResponse(w http.ResponseWriter) error
+}
+
+type PutSharedPool200JSONResponse SharedPool
+
+func (response PutSharedPool200JSONResponse) VisitPutSharedPoolResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutSharedPool400JSONResponse struct{ ErrorJSONResponse }
+
+func (response PutSharedPool400JSONResponse) VisitPutSharedPoolResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutSharedPool401JSONResponse ErrorResponse
+
+func (response PutSharedPool401JSONResponse) VisitPutSharedPoolResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutSharedPool403JSONResponse ErrorResponse
+
+func (response PutSharedPool403JSONResponse) VisitPutSharedPoolResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutSharedPool404JSONResponse ErrorResponse
+
+func (response PutSharedPool404JSONResponse) VisitPutSharedPoolResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutSharedPool429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response PutSharedPool429JSONResponse) VisitPutSharedPoolResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPlatformHealthRequestObject struct {
+}
+
+type GetPlatformHealthResponseObject interface {
+	VisitGetPlatformHealthResponse(w http.ResponseWriter) error
+}
+
+type GetPlatformHealth200JSONResponse PlatformHealth
+
+func (response GetPlatformHealth200JSONResponse) VisitGetPlatformHealthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPlatformHealth401JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetPlatformHealth401JSONResponse) VisitGetPlatformHealthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPlatformHealth403JSONResponse ErrorResponse
+
+func (response GetPlatformHealth403JSONResponse) VisitGetPlatformHealthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOnboardingPolicyRequestObject struct {
+}
+
+type GetOnboardingPolicyResponseObject interface {
+	VisitGetOnboardingPolicyResponse(w http.ResponseWriter) error
+}
+
+type GetOnboardingPolicy200JSONResponse Approval
+
+func (response GetOnboardingPolicy200JSONResponse) VisitGetOnboardingPolicyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOnboardingPolicy401JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetOnboardingPolicy401JSONResponse) VisitGetOnboardingPolicyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOnboardingPolicy403JSONResponse ErrorResponse
+
+func (response GetOnboardingPolicy403JSONResponse) VisitGetOnboardingPolicyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOnboardingPolicy404JSONResponse ErrorResponse
+
+func (response GetOnboardingPolicy404JSONResponse) VisitGetOnboardingPolicyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutOnboardingPolicyRequestObject struct {
+	Body *PutOnboardingPolicyJSONRequestBody
+}
+
+type PutOnboardingPolicyResponseObject interface {
+	VisitPutOnboardingPolicyResponse(w http.ResponseWriter) error
+}
+
+type PutOnboardingPolicy200JSONResponse Approval
+
+func (response PutOnboardingPolicy200JSONResponse) VisitPutOnboardingPolicyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutOnboardingPolicy400JSONResponse struct{ ErrorJSONResponse }
+
+func (response PutOnboardingPolicy400JSONResponse) VisitPutOnboardingPolicyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutOnboardingPolicy401JSONResponse ErrorResponse
+
+func (response PutOnboardingPolicy401JSONResponse) VisitPutOnboardingPolicyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutOnboardingPolicy403JSONResponse ErrorResponse
+
+func (response PutOnboardingPolicy403JSONResponse) VisitPutOnboardingPolicyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutOnboardingPolicy429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response PutOnboardingPolicy429JSONResponse) VisitPutOnboardingPolicyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAdminOperationsRequestObject struct {
+	Params ListAdminOperationsParams
+}
+
+type ListAdminOperationsResponseObject interface {
+	VisitListAdminOperationsResponse(w http.ResponseWriter) error
+}
+
+type ListAdminOperations200JSONResponse OperationList
+
+func (response ListAdminOperations200JSONResponse) VisitListAdminOperationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAdminOperations400JSONResponse struct{ ErrorJSONResponse }
+
+func (response ListAdminOperations400JSONResponse) VisitListAdminOperationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAdminOperations401JSONResponse ErrorResponse
+
+func (response ListAdminOperations401JSONResponse) VisitListAdminOperationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAdminOperations403JSONResponse ErrorResponse
+
+func (response ListAdminOperations403JSONResponse) VisitListAdminOperationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type AdminListOrganizationsRequestObject struct {
@@ -2583,6 +8186,693 @@ func (response AdminListOrganizations403JSONResponse) VisitAdminListOrganization
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAdminOrganizationRequestObject struct {
+	Params CreateAdminOrganizationParams
+	Body   *CreateAdminOrganizationJSONRequestBody
+}
+
+type CreateAdminOrganizationResponseObject interface {
+	VisitCreateAdminOrganizationResponse(w http.ResponseWriter) error
+}
+
+type CreateAdminOrganization201JSONResponse ApprovedOrganization
+
+func (response CreateAdminOrganization201JSONResponse) VisitCreateAdminOrganizationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAdminOrganization400JSONResponse struct{ ErrorJSONResponse }
+
+func (response CreateAdminOrganization400JSONResponse) VisitCreateAdminOrganizationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAdminOrganization401JSONResponse ErrorResponse
+
+func (response CreateAdminOrganization401JSONResponse) VisitCreateAdminOrganizationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAdminOrganization403JSONResponse ErrorResponse
+
+func (response CreateAdminOrganization403JSONResponse) VisitCreateAdminOrganizationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAdminOrganization409JSONResponse ErrorResponse
+
+func (response CreateAdminOrganization409JSONResponse) VisitCreateAdminOrganizationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAdminOrganization422JSONResponse ErrorResponse
+
+func (response CreateAdminOrganization422JSONResponse) VisitCreateAdminOrganizationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAdminOrganization429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response CreateAdminOrganization429JSONResponse) VisitCreateAdminOrganizationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAdminOrganizationRequestObject struct {
+	OrgId AdminOrgId `json:"orgId"`
+}
+
+type DeleteAdminOrganizationResponseObject interface {
+	VisitDeleteAdminOrganizationResponse(w http.ResponseWriter) error
+}
+
+type DeleteAdminOrganization204Response struct {
+}
+
+func (response DeleteAdminOrganization204Response) VisitDeleteAdminOrganizationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteAdminOrganization401JSONResponse struct{ ErrorJSONResponse }
+
+func (response DeleteAdminOrganization401JSONResponse) VisitDeleteAdminOrganizationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAdminOrganization403JSONResponse ErrorResponse
+
+func (response DeleteAdminOrganization403JSONResponse) VisitDeleteAdminOrganizationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAdminOrganization404JSONResponse ErrorResponse
+
+func (response DeleteAdminOrganization404JSONResponse) VisitDeleteAdminOrganizationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAdminOrganization409JSONResponse ErrorResponse
+
+func (response DeleteAdminOrganization409JSONResponse) VisitDeleteAdminOrganizationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAdminOrganization429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response DeleteAdminOrganization429JSONResponse) VisitDeleteAdminOrganizationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAdminOrganizationRequestObject struct {
+	OrgId AdminOrgId `json:"orgId"`
+}
+
+type GetAdminOrganizationResponseObject interface {
+	VisitGetAdminOrganizationResponse(w http.ResponseWriter) error
+}
+
+type GetAdminOrganization200JSONResponse AdminOrganizationDetail
+
+func (response GetAdminOrganization200JSONResponse) VisitGetAdminOrganizationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAdminOrganization401JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetAdminOrganization401JSONResponse) VisitGetAdminOrganizationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAdminOrganization403JSONResponse ErrorResponse
+
+func (response GetAdminOrganization403JSONResponse) VisitGetAdminOrganizationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAdminOrganization404JSONResponse ErrorResponse
+
+func (response GetAdminOrganization404JSONResponse) VisitGetAdminOrganizationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteClusterGrantRequestObject struct {
+	OrgId     AdminOrgId `json:"orgId"`
+	ClusterId ClusterId  `json:"clusterId"`
+}
+
+type DeleteClusterGrantResponseObject interface {
+	VisitDeleteClusterGrantResponse(w http.ResponseWriter) error
+}
+
+type DeleteClusterGrant204Response struct {
+}
+
+func (response DeleteClusterGrant204Response) VisitDeleteClusterGrantResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteClusterGrant401JSONResponse struct{ ErrorJSONResponse }
+
+func (response DeleteClusterGrant401JSONResponse) VisitDeleteClusterGrantResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteClusterGrant403JSONResponse ErrorResponse
+
+func (response DeleteClusterGrant403JSONResponse) VisitDeleteClusterGrantResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteClusterGrant404JSONResponse ErrorResponse
+
+func (response DeleteClusterGrant404JSONResponse) VisitDeleteClusterGrantResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteClusterGrant409JSONResponse ErrorResponse
+
+func (response DeleteClusterGrant409JSONResponse) VisitDeleteClusterGrantResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteClusterGrant429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response DeleteClusterGrant429JSONResponse) VisitDeleteClusterGrantResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutClusterGrantRequestObject struct {
+	OrgId     AdminOrgId `json:"orgId"`
+	ClusterId ClusterId  `json:"clusterId"`
+	Body      *PutClusterGrantJSONRequestBody
+}
+
+type PutClusterGrantResponseObject interface {
+	VisitPutClusterGrantResponse(w http.ResponseWriter) error
+}
+
+type PutClusterGrant200JSONResponse ClusterGrant
+
+func (response PutClusterGrant200JSONResponse) VisitPutClusterGrantResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutClusterGrant201JSONResponse ClusterGrant
+
+func (response PutClusterGrant201JSONResponse) VisitPutClusterGrantResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutClusterGrant400JSONResponse struct{ ErrorJSONResponse }
+
+func (response PutClusterGrant400JSONResponse) VisitPutClusterGrantResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutClusterGrant401JSONResponse ErrorResponse
+
+func (response PutClusterGrant401JSONResponse) VisitPutClusterGrantResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutClusterGrant403JSONResponse ErrorResponse
+
+func (response PutClusterGrant403JSONResponse) VisitPutClusterGrantResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutClusterGrant404JSONResponse ErrorResponse
+
+func (response PutClusterGrant404JSONResponse) VisitPutClusterGrantResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutClusterGrant409JSONResponse ErrorResponse
+
+func (response PutClusterGrant409JSONResponse) VisitPutClusterGrantResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutClusterGrant429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response PutClusterGrant429JSONResponse) VisitPutClusterGrantResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutDedicatedNodesRequestObject struct {
+	OrgId     AdminOrgId `json:"orgId"`
+	ClusterId ClusterId  `json:"clusterId"`
+	Body      *PutDedicatedNodesJSONRequestBody
+}
+
+type PutDedicatedNodesResponseObject interface {
+	VisitPutDedicatedNodesResponse(w http.ResponseWriter) error
+}
+
+type PutDedicatedNodes200JSONResponse DedicatedNodeList
+
+func (response PutDedicatedNodes200JSONResponse) VisitPutDedicatedNodesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutDedicatedNodes400JSONResponse struct{ ErrorJSONResponse }
+
+func (response PutDedicatedNodes400JSONResponse) VisitPutDedicatedNodesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutDedicatedNodes401JSONResponse ErrorResponse
+
+func (response PutDedicatedNodes401JSONResponse) VisitPutDedicatedNodesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutDedicatedNodes403JSONResponse ErrorResponse
+
+func (response PutDedicatedNodes403JSONResponse) VisitPutDedicatedNodesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutDedicatedNodes404JSONResponse ErrorResponse
+
+func (response PutDedicatedNodes404JSONResponse) VisitPutDedicatedNodesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutDedicatedNodes409JSONResponse ErrorResponse
+
+func (response PutDedicatedNodes409JSONResponse) VisitPutDedicatedNodesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutDedicatedNodes429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response PutDedicatedNodes429JSONResponse) VisitPutDedicatedNodesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutAdminEntitlementRequestObject struct {
+	OrgId AdminOrgId `json:"orgId"`
+	Body  *PutAdminEntitlementJSONRequestBody
+}
+
+type PutAdminEntitlementResponseObject interface {
+	VisitPutAdminEntitlementResponse(w http.ResponseWriter) error
+}
+
+type PutAdminEntitlement200JSONResponse Entitlement
+
+func (response PutAdminEntitlement200JSONResponse) VisitPutAdminEntitlementResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutAdminEntitlement400JSONResponse struct{ ErrorJSONResponse }
+
+func (response PutAdminEntitlement400JSONResponse) VisitPutAdminEntitlementResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutAdminEntitlement401JSONResponse ErrorResponse
+
+func (response PutAdminEntitlement401JSONResponse) VisitPutAdminEntitlementResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutAdminEntitlement403JSONResponse ErrorResponse
+
+func (response PutAdminEntitlement403JSONResponse) VisitPutAdminEntitlementResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutAdminEntitlement404JSONResponse ErrorResponse
+
+func (response PutAdminEntitlement404JSONResponse) VisitPutAdminEntitlementResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutAdminEntitlement409JSONResponse ErrorResponse
+
+func (response PutAdminEntitlement409JSONResponse) VisitPutAdminEntitlementResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutAdminEntitlement429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response PutAdminEntitlement429JSONResponse) VisitPutAdminEntitlementResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -2837,6 +9127,228 @@ func (response RejectOrganization429JSONResponse) VisitRejectOrganizationRespons
 	return err
 }
 
+type ListAdminUsersRequestObject struct {
+	Params ListAdminUsersParams
+}
+
+type ListAdminUsersResponseObject interface {
+	VisitListAdminUsersResponse(w http.ResponseWriter) error
+}
+
+type ListAdminUsers200JSONResponse AdminUserList
+
+func (response ListAdminUsers200JSONResponse) VisitListAdminUsersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAdminUsers400JSONResponse struct{ ErrorJSONResponse }
+
+func (response ListAdminUsers400JSONResponse) VisitListAdminUsersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAdminUsers401JSONResponse ErrorResponse
+
+func (response ListAdminUsers401JSONResponse) VisitListAdminUsersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAdminUsers403JSONResponse ErrorResponse
+
+func (response ListAdminUsers403JSONResponse) VisitListAdminUsersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DisableUserRequestObject struct {
+	UserId string `json:"userId"`
+}
+
+type DisableUserResponseObject interface {
+	VisitDisableUserResponse(w http.ResponseWriter) error
+}
+
+type DisableUser200JSONResponse AdminUser
+
+func (response DisableUser200JSONResponse) VisitDisableUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DisableUser401JSONResponse struct{ ErrorJSONResponse }
+
+func (response DisableUser401JSONResponse) VisitDisableUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DisableUser403JSONResponse ErrorResponse
+
+func (response DisableUser403JSONResponse) VisitDisableUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DisableUser404JSONResponse ErrorResponse
+
+func (response DisableUser404JSONResponse) VisitDisableUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DisableUser429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response DisableUser429JSONResponse) VisitDisableUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EnableUserRequestObject struct {
+	UserId string `json:"userId"`
+}
+
+type EnableUserResponseObject interface {
+	VisitEnableUserResponse(w http.ResponseWriter) error
+}
+
+type EnableUser200JSONResponse AdminUser
+
+func (response EnableUser200JSONResponse) VisitEnableUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EnableUser401JSONResponse struct{ ErrorJSONResponse }
+
+func (response EnableUser401JSONResponse) VisitEnableUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EnableUser403JSONResponse ErrorResponse
+
+func (response EnableUser403JSONResponse) VisitEnableUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EnableUser404JSONResponse ErrorResponse
+
+func (response EnableUser404JSONResponse) VisitEnableUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EnableUser429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response EnableUser429JSONResponse) VisitEnableUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type DeleteGroupRequestObject struct {
 	GroupId GroupId `json:"groupId"`
 }
@@ -2891,6 +9403,20 @@ func (response DeleteGroup404JSONResponse) VisitDeleteGroupResponse(w http.Respo
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteGroup409JSONResponse ErrorResponse
+
+func (response DeleteGroup409JSONResponse) VisitDeleteGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -3512,6 +10038,178 @@ func (response GetOperation404JSONResponse) VisitGetOperationResponse(w http.Res
 	return err
 }
 
+type GetOperationEventsRequestObject struct {
+	OperationId OperationId `json:"operationId"`
+}
+
+type GetOperationEventsResponseObject interface {
+	VisitGetOperationEventsResponse(w http.ResponseWriter) error
+}
+
+type GetOperationEvents200TexteventStreamResponse struct {
+	Body          io.Reader
+	ContentLength int64
+}
+
+func (response GetOperationEvents200TexteventStreamResponse) VisitGetOperationEventsResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		// If w doesn't support flushing, fall back to io.Copy.
+		_, err := io.Copy(w, response.Body)
+		return err
+	}
+	// text/event-stream messages are typically small; use a
+	// modest buffer and flush after each chunk so clients see
+	// events immediately instead of waiting on OS buffering.
+	buf := make([]byte, 4096)
+	for {
+		n, err := response.Body.Read(buf)
+		if n > 0 {
+			if _, writeErr := w.Write(buf[:n]); writeErr != nil {
+				return writeErr
+			}
+			flusher.Flush()
+		}
+		if err != nil {
+			if err == io.EOF {
+				return nil
+			}
+			return err
+		}
+	}
+}
+
+type GetOperationEvents401JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetOperationEvents401JSONResponse) VisitGetOperationEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOperationEvents404JSONResponse ErrorResponse
+
+func (response GetOperationEvents404JSONResponse) VisitGetOperationEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ForceOperationRequestObject struct {
+	OperationId OperationId `json:"operationId"`
+}
+
+type ForceOperationResponseObject interface {
+	VisitForceOperationResponse(w http.ResponseWriter) error
+}
+
+type ForceOperation200JSONResponse Operation
+
+func (response ForceOperation200JSONResponse) VisitForceOperationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ForceOperation401JSONResponse struct{ ErrorJSONResponse }
+
+func (response ForceOperation401JSONResponse) VisitForceOperationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ForceOperation403JSONResponse ErrorResponse
+
+func (response ForceOperation403JSONResponse) VisitForceOperationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ForceOperation404JSONResponse ErrorResponse
+
+func (response ForceOperation404JSONResponse) VisitForceOperationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ForceOperation409JSONResponse ErrorResponse
+
+func (response ForceOperation409JSONResponse) VisitForceOperationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ForceOperation429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response ForceOperation429JSONResponse) VisitForceOperationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RetryOperationRequestObject struct {
 	OperationId OperationId `json:"operationId"`
 	Params      RetryOperationParams
@@ -3790,6 +10488,93 @@ func (response CreateOrganization429JSONResponse) VisitCreateOrganizationRespons
 	return err
 }
 
+type DeleteOrganizationRequestObject struct {
+	OrgId OrgId `json:"orgId"`
+}
+
+type DeleteOrganizationResponseObject interface {
+	VisitDeleteOrganizationResponse(w http.ResponseWriter) error
+}
+
+type DeleteOrganization204Response struct {
+}
+
+func (response DeleteOrganization204Response) VisitDeleteOrganizationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteOrganization401JSONResponse struct{ ErrorJSONResponse }
+
+func (response DeleteOrganization401JSONResponse) VisitDeleteOrganizationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteOrganization403JSONResponse ErrorResponse
+
+func (response DeleteOrganization403JSONResponse) VisitDeleteOrganizationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteOrganization404JSONResponse ErrorResponse
+
+func (response DeleteOrganization404JSONResponse) VisitDeleteOrganizationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteOrganization409JSONResponse ErrorResponse
+
+func (response DeleteOrganization409JSONResponse) VisitDeleteOrganizationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteOrganization429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response DeleteOrganization429JSONResponse) VisitDeleteOrganizationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetOrganizationRequestObject struct {
 	OrgId OrgId `json:"orgId"`
 }
@@ -3944,6 +10729,572 @@ func (response PatchOrganization429JSONResponse) VisitPatchOrganizationResponse(
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
 	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAuditEventsRequestObject struct {
+	OrgId  OrgId `json:"orgId"`
+	Params ListAuditEventsParams
+}
+
+type ListAuditEventsResponseObject interface {
+	VisitListAuditEventsResponse(w http.ResponseWriter) error
+}
+
+type ListAuditEvents200JSONResponse AuditEventList
+
+func (response ListAuditEvents200JSONResponse) VisitListAuditEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAuditEvents400JSONResponse struct{ ErrorJSONResponse }
+
+func (response ListAuditEvents400JSONResponse) VisitListAuditEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAuditEvents401JSONResponse ErrorResponse
+
+func (response ListAuditEvents401JSONResponse) VisitListAuditEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAuditEvents403JSONResponse ErrorResponse
+
+func (response ListAuditEvents403JSONResponse) VisitListAuditEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAuditEvents404JSONResponse ErrorResponse
+
+func (response ListAuditEvents404JSONResponse) VisitListAuditEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAuditEvents409JSONResponse struct{ OrgNotActiveJSONResponse }
+
+func (response ListAuditEvents409JSONResponse) VisitListAuditEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListOrgClustersRequestObject struct {
+	OrgId OrgId `json:"orgId"`
+}
+
+type ListOrgClustersResponseObject interface {
+	VisitListOrgClustersResponse(w http.ResponseWriter) error
+}
+
+type ListOrgClusters200JSONResponse OrgClusterList
+
+func (response ListOrgClusters200JSONResponse) VisitListOrgClustersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListOrgClusters401JSONResponse struct{ ErrorJSONResponse }
+
+func (response ListOrgClusters401JSONResponse) VisitListOrgClustersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListOrgClusters403JSONResponse ErrorResponse
+
+func (response ListOrgClusters403JSONResponse) VisitListOrgClustersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListOrgClusters404JSONResponse ErrorResponse
+
+func (response ListOrgClusters404JSONResponse) VisitListOrgClustersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListOrgClusters409JSONResponse ErrorResponse
+
+func (response ListOrgClusters409JSONResponse) VisitListOrgClustersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOrgClusterRequestObject struct {
+	OrgId     OrgId     `json:"orgId"`
+	ClusterId ClusterId `json:"clusterId"`
+}
+
+type GetOrgClusterResponseObject interface {
+	VisitGetOrgClusterResponse(w http.ResponseWriter) error
+}
+
+type GetOrgCluster200JSONResponse OrgCluster
+
+func (response GetOrgCluster200JSONResponse) VisitGetOrgClusterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOrgCluster401JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetOrgCluster401JSONResponse) VisitGetOrgClusterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOrgCluster403JSONResponse ErrorResponse
+
+func (response GetOrgCluster403JSONResponse) VisitGetOrgClusterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOrgCluster404JSONResponse ErrorResponse
+
+func (response GetOrgCluster404JSONResponse) VisitGetOrgClusterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOrgCluster409JSONResponse ErrorResponse
+
+func (response GetOrgCluster409JSONResponse) VisitGetOrgClusterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetComputeOptionsRequestObject struct {
+	OrgId     OrgId     `json:"orgId"`
+	ClusterId ClusterId `json:"clusterId"`
+}
+
+type GetComputeOptionsResponseObject interface {
+	VisitGetComputeOptionsResponse(w http.ResponseWriter) error
+}
+
+type GetComputeOptions200JSONResponse ComputeOptions
+
+func (response GetComputeOptions200JSONResponse) VisitGetComputeOptionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetComputeOptions401JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetComputeOptions401JSONResponse) VisitGetComputeOptionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetComputeOptions403JSONResponse ErrorResponse
+
+func (response GetComputeOptions403JSONResponse) VisitGetComputeOptionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetComputeOptions404JSONResponse ErrorResponse
+
+func (response GetComputeOptions404JSONResponse) VisitGetComputeOptionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetComputeOptions409JSONResponse ErrorResponse
+
+func (response GetComputeOptions409JSONResponse) VisitGetComputeOptionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListOrgDedicatedNodesRequestObject struct {
+	OrgId     OrgId     `json:"orgId"`
+	ClusterId ClusterId `json:"clusterId"`
+}
+
+type ListOrgDedicatedNodesResponseObject interface {
+	VisitListOrgDedicatedNodesResponse(w http.ResponseWriter) error
+}
+
+type ListOrgDedicatedNodes200JSONResponse OrgDedicatedNodeList
+
+func (response ListOrgDedicatedNodes200JSONResponse) VisitListOrgDedicatedNodesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListOrgDedicatedNodes401JSONResponse struct{ ErrorJSONResponse }
+
+func (response ListOrgDedicatedNodes401JSONResponse) VisitListOrgDedicatedNodesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListOrgDedicatedNodes403JSONResponse ErrorResponse
+
+func (response ListOrgDedicatedNodes403JSONResponse) VisitListOrgDedicatedNodesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListOrgDedicatedNodes404JSONResponse ErrorResponse
+
+func (response ListOrgDedicatedNodes404JSONResponse) VisitListOrgDedicatedNodesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListOrgDedicatedNodes409JSONResponse ErrorResponse
+
+func (response ListOrgDedicatedNodes409JSONResponse) VisitListOrgDedicatedNodesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListOrgNetworkPoolsRequestObject struct {
+	OrgId     OrgId     `json:"orgId"`
+	ClusterId ClusterId `json:"clusterId"`
+}
+
+type ListOrgNetworkPoolsResponseObject interface {
+	VisitListOrgNetworkPoolsResponse(w http.ResponseWriter) error
+}
+
+type ListOrgNetworkPools200JSONResponse OrgNetworkPoolList
+
+func (response ListOrgNetworkPools200JSONResponse) VisitListOrgNetworkPoolsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListOrgNetworkPools401JSONResponse struct{ ErrorJSONResponse }
+
+func (response ListOrgNetworkPools401JSONResponse) VisitListOrgNetworkPoolsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListOrgNetworkPools403JSONResponse ErrorResponse
+
+func (response ListOrgNetworkPools403JSONResponse) VisitListOrgNetworkPoolsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListOrgNetworkPools404JSONResponse ErrorResponse
+
+func (response ListOrgNetworkPools404JSONResponse) VisitListOrgNetworkPoolsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListOrgNetworkPools409JSONResponse ErrorResponse
+
+func (response ListOrgNetworkPools409JSONResponse) VisitListOrgNetworkPoolsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListOrgSharedPoolsRequestObject struct {
+	OrgId     OrgId     `json:"orgId"`
+	ClusterId ClusterId `json:"clusterId"`
+}
+
+type ListOrgSharedPoolsResponseObject interface {
+	VisitListOrgSharedPoolsResponse(w http.ResponseWriter) error
+}
+
+type ListOrgSharedPools200JSONResponse OrgSharedPoolList
+
+func (response ListOrgSharedPools200JSONResponse) VisitListOrgSharedPoolsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListOrgSharedPools401JSONResponse struct{ ErrorJSONResponse }
+
+func (response ListOrgSharedPools401JSONResponse) VisitListOrgSharedPoolsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListOrgSharedPools403JSONResponse ErrorResponse
+
+func (response ListOrgSharedPools403JSONResponse) VisitListOrgSharedPoolsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListOrgSharedPools404JSONResponse ErrorResponse
+
+func (response ListOrgSharedPools404JSONResponse) VisitListOrgSharedPoolsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListOrgSharedPools409JSONResponse ErrorResponse
+
+func (response ListOrgSharedPools409JSONResponse) VisitListOrgSharedPoolsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -4810,6 +12161,85 @@ func (response PatchMember429JSONResponse) VisitPatchMemberResponse(w http.Respo
 	return err
 }
 
+type GetNetworkPoolAvailabilityRequestObject struct {
+	OrgId  OrgId  `json:"orgId"`
+	PoolId PoolId `json:"poolId"`
+}
+
+type GetNetworkPoolAvailabilityResponseObject interface {
+	VisitGetNetworkPoolAvailabilityResponse(w http.ResponseWriter) error
+}
+
+type GetNetworkPoolAvailability200JSONResponse NetworkPoolAvailability
+
+func (response GetNetworkPoolAvailability200JSONResponse) VisitGetNetworkPoolAvailabilityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetNetworkPoolAvailability401JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetNetworkPoolAvailability401JSONResponse) VisitGetNetworkPoolAvailabilityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetNetworkPoolAvailability403JSONResponse ErrorResponse
+
+func (response GetNetworkPoolAvailability403JSONResponse) VisitGetNetworkPoolAvailabilityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetNetworkPoolAvailability404JSONResponse ErrorResponse
+
+func (response GetNetworkPoolAvailability404JSONResponse) VisitGetNetworkPoolAvailabilityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetNetworkPoolAvailability409JSONResponse ErrorResponse
+
+func (response GetNetworkPoolAvailability409JSONResponse) VisitGetNetworkPoolAvailabilityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetOwnershipTransferRequestObject struct {
 	OrgId OrgId `json:"orgId"`
 }
@@ -4934,6 +12364,297 @@ func (response GetUsage409JSONResponse) VisitGetUsageResponse(w http.ResponseWri
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkspacesRequestObject struct {
+	OrgId OrgId `json:"orgId"`
+}
+
+type ListWorkspacesResponseObject interface {
+	VisitListWorkspacesResponse(w http.ResponseWriter) error
+}
+
+type ListWorkspaces200JSONResponse WorkspaceList
+
+func (response ListWorkspaces200JSONResponse) VisitListWorkspacesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkspaces401JSONResponse struct{ ErrorJSONResponse }
+
+func (response ListWorkspaces401JSONResponse) VisitListWorkspacesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkspaces404JSONResponse ErrorResponse
+
+func (response ListWorkspaces404JSONResponse) VisitListWorkspacesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkspaceRequestObject struct {
+	OrgId  OrgId `json:"orgId"`
+	Params CreateWorkspaceParams
+	Body   *CreateWorkspaceJSONRequestBody
+}
+
+type CreateWorkspaceResponseObject interface {
+	VisitCreateWorkspaceResponse(w http.ResponseWriter) error
+}
+
+type CreateWorkspace202ResponseHeaders struct {
+	Location string
+}
+
+type CreateWorkspace202JSONResponse struct {
+	Body    WorkspaceAccepted
+	Headers CreateWorkspace202ResponseHeaders
+}
+
+func (response CreateWorkspace202JSONResponse) VisitCreateWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Location", fmt.Sprint(response.Headers.Location))
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkspace400JSONResponse struct{ ErrorJSONResponse }
+
+func (response CreateWorkspace400JSONResponse) VisitCreateWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkspace401JSONResponse ErrorResponse
+
+func (response CreateWorkspace401JSONResponse) VisitCreateWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkspace403JSONResponse ErrorResponse
+
+func (response CreateWorkspace403JSONResponse) VisitCreateWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkspace404JSONResponse ErrorResponse
+
+func (response CreateWorkspace404JSONResponse) VisitCreateWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkspace409JSONResponse ErrorResponse
+
+func (response CreateWorkspace409JSONResponse) VisitCreateWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkspace422JSONResponse struct {
+	IdempotencyKeyReusedJSONResponse
+}
+
+func (response CreateWorkspace422JSONResponse) VisitCreateWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkspace429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response CreateWorkspace429JSONResponse) VisitCreateWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ValidateWorkspaceRequestObject struct {
+	OrgId OrgId `json:"orgId"`
+	Body  *ValidateWorkspaceJSONRequestBody
+}
+
+type ValidateWorkspaceResponseObject interface {
+	VisitValidateWorkspaceResponse(w http.ResponseWriter) error
+}
+
+type ValidateWorkspace200JSONResponse WorkspaceValidation
+
+func (response ValidateWorkspace200JSONResponse) VisitValidateWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ValidateWorkspace400JSONResponse struct{ ErrorJSONResponse }
+
+func (response ValidateWorkspace400JSONResponse) VisitValidateWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ValidateWorkspace401JSONResponse ErrorResponse
+
+func (response ValidateWorkspace401JSONResponse) VisitValidateWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ValidateWorkspace403JSONResponse ErrorResponse
+
+func (response ValidateWorkspace403JSONResponse) VisitValidateWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ValidateWorkspace404JSONResponse ErrorResponse
+
+func (response ValidateWorkspace404JSONResponse) VisitValidateWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ValidateWorkspace409JSONResponse ErrorResponse
+
+func (response ValidateWorkspace409JSONResponse) VisitValidateWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ValidateWorkspace429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response ValidateWorkspace429JSONResponse) VisitValidateWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -5226,17 +12947,1643 @@ func (response AcceptOwnershipTransfer429JSONResponse) VisitAcceptOwnershipTrans
 	return err
 }
 
+type DeleteWorkspaceRequestObject struct {
+	WorkspaceId WorkspaceId `json:"workspaceId"`
+	Params      DeleteWorkspaceParams
+}
+
+type DeleteWorkspaceResponseObject interface {
+	VisitDeleteWorkspaceResponse(w http.ResponseWriter) error
+}
+
+type DeleteWorkspace202JSONResponse WorkspaceChange
+
+func (response DeleteWorkspace202JSONResponse) VisitDeleteWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteWorkspace400JSONResponse struct{ ErrorJSONResponse }
+
+func (response DeleteWorkspace400JSONResponse) VisitDeleteWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteWorkspace401JSONResponse ErrorResponse
+
+func (response DeleteWorkspace401JSONResponse) VisitDeleteWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteWorkspace403JSONResponse ErrorResponse
+
+func (response DeleteWorkspace403JSONResponse) VisitDeleteWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteWorkspace404JSONResponse ErrorResponse
+
+func (response DeleteWorkspace404JSONResponse) VisitDeleteWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteWorkspace409JSONResponse ErrorResponse
+
+func (response DeleteWorkspace409JSONResponse) VisitDeleteWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteWorkspace429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response DeleteWorkspace429JSONResponse) VisitDeleteWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkspaceRequestObject struct {
+	WorkspaceId WorkspaceId `json:"workspaceId"`
+}
+
+type GetWorkspaceResponseObject interface {
+	VisitGetWorkspaceResponse(w http.ResponseWriter) error
+}
+
+type GetWorkspace200JSONResponse Workspace
+
+func (response GetWorkspace200JSONResponse) VisitGetWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkspace401JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetWorkspace401JSONResponse) VisitGetWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkspace404JSONResponse ErrorResponse
+
+func (response GetWorkspace404JSONResponse) VisitGetWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchWorkspaceRequestObject struct {
+	WorkspaceId WorkspaceId `json:"workspaceId"`
+	Body        *PatchWorkspaceJSONRequestBody
+}
+
+type PatchWorkspaceResponseObject interface {
+	VisitPatchWorkspaceResponse(w http.ResponseWriter) error
+}
+
+type PatchWorkspace200JSONResponse WorkspaceChange
+
+func (response PatchWorkspace200JSONResponse) VisitPatchWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchWorkspace202JSONResponse WorkspaceChange
+
+func (response PatchWorkspace202JSONResponse) VisitPatchWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchWorkspace400JSONResponse struct{ ErrorJSONResponse }
+
+func (response PatchWorkspace400JSONResponse) VisitPatchWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchWorkspace401JSONResponse ErrorResponse
+
+func (response PatchWorkspace401JSONResponse) VisitPatchWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchWorkspace403JSONResponse ErrorResponse
+
+func (response PatchWorkspace403JSONResponse) VisitPatchWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchWorkspace404JSONResponse ErrorResponse
+
+func (response PatchWorkspace404JSONResponse) VisitPatchWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchWorkspace409JSONResponse ErrorResponse
+
+func (response PatchWorkspace409JSONResponse) VisitPatchWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchWorkspace429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response PatchWorkspace429JSONResponse) VisitPatchWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkspaceBindingsRequestObject struct {
+	WorkspaceId WorkspaceId `json:"workspaceId"`
+}
+
+type ListWorkspaceBindingsResponseObject interface {
+	VisitListWorkspaceBindingsResponse(w http.ResponseWriter) error
+}
+
+type ListWorkspaceBindings200JSONResponse WorkspaceBindingList
+
+func (response ListWorkspaceBindings200JSONResponse) VisitListWorkspaceBindingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkspaceBindings401JSONResponse struct{ ErrorJSONResponse }
+
+func (response ListWorkspaceBindings401JSONResponse) VisitListWorkspaceBindingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkspaceBindings404JSONResponse ErrorResponse
+
+func (response ListWorkspaceBindings404JSONResponse) VisitListWorkspaceBindingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteWorkspaceBindingRequestObject struct {
+	WorkspaceId WorkspaceId `json:"workspaceId"`
+	GroupId     GroupId     `json:"groupId"`
+}
+
+type DeleteWorkspaceBindingResponseObject interface {
+	VisitDeleteWorkspaceBindingResponse(w http.ResponseWriter) error
+}
+
+type DeleteWorkspaceBinding202JSONResponse WorkspaceBindingChange
+
+func (response DeleteWorkspaceBinding202JSONResponse) VisitDeleteWorkspaceBindingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteWorkspaceBinding204Response struct {
+}
+
+func (response DeleteWorkspaceBinding204Response) VisitDeleteWorkspaceBindingResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteWorkspaceBinding401JSONResponse struct{ ErrorJSONResponse }
+
+func (response DeleteWorkspaceBinding401JSONResponse) VisitDeleteWorkspaceBindingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteWorkspaceBinding403JSONResponse ErrorResponse
+
+func (response DeleteWorkspaceBinding403JSONResponse) VisitDeleteWorkspaceBindingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteWorkspaceBinding404JSONResponse ErrorResponse
+
+func (response DeleteWorkspaceBinding404JSONResponse) VisitDeleteWorkspaceBindingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteWorkspaceBinding409JSONResponse ErrorResponse
+
+func (response DeleteWorkspaceBinding409JSONResponse) VisitDeleteWorkspaceBindingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteWorkspaceBinding429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response DeleteWorkspaceBinding429JSONResponse) VisitDeleteWorkspaceBindingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutWorkspaceBindingRequestObject struct {
+	WorkspaceId WorkspaceId `json:"workspaceId"`
+	GroupId     GroupId     `json:"groupId"`
+	Body        *PutWorkspaceBindingJSONRequestBody
+}
+
+type PutWorkspaceBindingResponseObject interface {
+	VisitPutWorkspaceBindingResponse(w http.ResponseWriter) error
+}
+
+type PutWorkspaceBinding200JSONResponse WorkspaceBindingChange
+
+func (response PutWorkspaceBinding200JSONResponse) VisitPutWorkspaceBindingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutWorkspaceBinding202JSONResponse WorkspaceBindingChange
+
+func (response PutWorkspaceBinding202JSONResponse) VisitPutWorkspaceBindingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutWorkspaceBinding400JSONResponse struct{ ErrorJSONResponse }
+
+func (response PutWorkspaceBinding400JSONResponse) VisitPutWorkspaceBindingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutWorkspaceBinding401JSONResponse ErrorResponse
+
+func (response PutWorkspaceBinding401JSONResponse) VisitPutWorkspaceBindingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutWorkspaceBinding403JSONResponse ErrorResponse
+
+func (response PutWorkspaceBinding403JSONResponse) VisitPutWorkspaceBindingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutWorkspaceBinding404JSONResponse ErrorResponse
+
+func (response PutWorkspaceBinding404JSONResponse) VisitPutWorkspaceBindingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutWorkspaceBinding409JSONResponse ErrorResponse
+
+func (response PutWorkspaceBinding409JSONResponse) VisitPutWorkspaceBindingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutWorkspaceBinding429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response PutWorkspaceBinding429JSONResponse) VisitPutWorkspaceBindingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkspaceConsoleLinkRequestObject struct {
+	WorkspaceId WorkspaceId `json:"workspaceId"`
+}
+
+type GetWorkspaceConsoleLinkResponseObject interface {
+	VisitGetWorkspaceConsoleLinkResponse(w http.ResponseWriter) error
+}
+
+type GetWorkspaceConsoleLink200JSONResponse ConsoleLink
+
+func (response GetWorkspaceConsoleLink200JSONResponse) VisitGetWorkspaceConsoleLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkspaceConsoleLink401JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetWorkspaceConsoleLink401JSONResponse) VisitGetWorkspaceConsoleLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkspaceConsoleLink404JSONResponse ErrorResponse
+
+func (response GetWorkspaceConsoleLink404JSONResponse) VisitGetWorkspaceConsoleLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkspaceConsoleLink409JSONResponse ErrorResponse
+
+func (response GetWorkspaceConsoleLink409JSONResponse) VisitGetWorkspaceConsoleLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkspaceKubeconfigRequestObject struct {
+	WorkspaceId WorkspaceId `json:"workspaceId"`
+}
+
+type GetWorkspaceKubeconfigResponseObject interface {
+	VisitGetWorkspaceKubeconfigResponse(w http.ResponseWriter) error
+}
+
+type GetWorkspaceKubeconfig200ResponseHeaders struct {
+	ContentDisposition string
+}
+
+type GetWorkspaceKubeconfig200ApplicationyamlResponse struct {
+	Body          io.Reader
+	Headers       GetWorkspaceKubeconfig200ResponseHeaders
+	ContentLength int64
+}
+
+func (response GetWorkspaceKubeconfig200ApplicationyamlResponse) VisitGetWorkspaceKubeconfigResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "application/yaml")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.Header().Set("Content-Disposition", fmt.Sprint(response.Headers.ContentDisposition))
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetWorkspaceKubeconfig401JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetWorkspaceKubeconfig401JSONResponse) VisitGetWorkspaceKubeconfigResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkspaceKubeconfig404JSONResponse ErrorResponse
+
+func (response GetWorkspaceKubeconfig404JSONResponse) VisitGetWorkspaceKubeconfigResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkspaceNamespacesRequestObject struct {
+	WorkspaceId WorkspaceId `json:"workspaceId"`
+}
+
+type ListWorkspaceNamespacesResponseObject interface {
+	VisitListWorkspaceNamespacesResponse(w http.ResponseWriter) error
+}
+
+type ListWorkspaceNamespaces200JSONResponse WorkspaceNamespaceList
+
+func (response ListWorkspaceNamespaces200JSONResponse) VisitListWorkspaceNamespacesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkspaceNamespaces401JSONResponse struct{ ErrorJSONResponse }
+
+func (response ListWorkspaceNamespaces401JSONResponse) VisitListWorkspaceNamespacesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkspaceNamespaces404JSONResponse ErrorResponse
+
+func (response ListWorkspaceNamespaces404JSONResponse) VisitListWorkspaceNamespacesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkspaceNamespaceRequestObject struct {
+	WorkspaceId WorkspaceId `json:"workspaceId"`
+	Params      CreateWorkspaceNamespaceParams
+	Body        *CreateWorkspaceNamespaceJSONRequestBody
+}
+
+type CreateWorkspaceNamespaceResponseObject interface {
+	VisitCreateWorkspaceNamespaceResponse(w http.ResponseWriter) error
+}
+
+type CreateWorkspaceNamespace202JSONResponse WorkspaceNamespaceChange
+
+func (response CreateWorkspaceNamespace202JSONResponse) VisitCreateWorkspaceNamespaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkspaceNamespace400JSONResponse struct{ ErrorJSONResponse }
+
+func (response CreateWorkspaceNamespace400JSONResponse) VisitCreateWorkspaceNamespaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkspaceNamespace401JSONResponse ErrorResponse
+
+func (response CreateWorkspaceNamespace401JSONResponse) VisitCreateWorkspaceNamespaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkspaceNamespace403JSONResponse ErrorResponse
+
+func (response CreateWorkspaceNamespace403JSONResponse) VisitCreateWorkspaceNamespaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkspaceNamespace404JSONResponse ErrorResponse
+
+func (response CreateWorkspaceNamespace404JSONResponse) VisitCreateWorkspaceNamespaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkspaceNamespace409JSONResponse ErrorResponse
+
+func (response CreateWorkspaceNamespace409JSONResponse) VisitCreateWorkspaceNamespaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkspaceNamespace422JSONResponse struct {
+	IdempotencyKeyReusedJSONResponse
+}
+
+func (response CreateWorkspaceNamespace422JSONResponse) VisitCreateWorkspaceNamespaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkspaceNamespace429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response CreateWorkspaceNamespace429JSONResponse) VisitCreateWorkspaceNamespaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteWorkspaceNamespaceRequestObject struct {
+	WorkspaceId WorkspaceId `json:"workspaceId"`
+	Name        string      `json:"name"`
+}
+
+type DeleteWorkspaceNamespaceResponseObject interface {
+	VisitDeleteWorkspaceNamespaceResponse(w http.ResponseWriter) error
+}
+
+type DeleteWorkspaceNamespace202JSONResponse WorkspaceNamespaceChange
+
+func (response DeleteWorkspaceNamespace202JSONResponse) VisitDeleteWorkspaceNamespaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteWorkspaceNamespace401JSONResponse struct{ ErrorJSONResponse }
+
+func (response DeleteWorkspaceNamespace401JSONResponse) VisitDeleteWorkspaceNamespaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteWorkspaceNamespace403JSONResponse ErrorResponse
+
+func (response DeleteWorkspaceNamespace403JSONResponse) VisitDeleteWorkspaceNamespaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteWorkspaceNamespace404JSONResponse ErrorResponse
+
+func (response DeleteWorkspaceNamespace404JSONResponse) VisitDeleteWorkspaceNamespaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteWorkspaceNamespace409JSONResponse ErrorResponse
+
+func (response DeleteWorkspaceNamespace409JSONResponse) VisitDeleteWorkspaceNamespaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteWorkspaceNamespace429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response DeleteWorkspaceNamespace429JSONResponse) VisitDeleteWorkspaceNamespaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkspaceOperationsRequestObject struct {
+	WorkspaceId WorkspaceId `json:"workspaceId"`
+	Params      ListWorkspaceOperationsParams
+}
+
+type ListWorkspaceOperationsResponseObject interface {
+	VisitListWorkspaceOperationsResponse(w http.ResponseWriter) error
+}
+
+type ListWorkspaceOperations200JSONResponse OperationList
+
+func (response ListWorkspaceOperations200JSONResponse) VisitListWorkspaceOperationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkspaceOperations400JSONResponse struct{ ErrorJSONResponse }
+
+func (response ListWorkspaceOperations400JSONResponse) VisitListWorkspaceOperationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkspaceOperations401JSONResponse ErrorResponse
+
+func (response ListWorkspaceOperations401JSONResponse) VisitListWorkspaceOperationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkspaceOperations404JSONResponse ErrorResponse
+
+func (response ListWorkspaceOperations404JSONResponse) VisitListWorkspaceOperationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkspaceRoutesRequestObject struct {
+	WorkspaceId WorkspaceId `json:"workspaceId"`
+}
+
+type ListWorkspaceRoutesResponseObject interface {
+	VisitListWorkspaceRoutesResponse(w http.ResponseWriter) error
+}
+
+type ListWorkspaceRoutes200JSONResponse WorkspaceRouteList
+
+func (response ListWorkspaceRoutes200JSONResponse) VisitListWorkspaceRoutesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkspaceRoutes401JSONResponse struct{ ErrorJSONResponse }
+
+func (response ListWorkspaceRoutes401JSONResponse) VisitListWorkspaceRoutesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkspaceRoutes404JSONResponse ErrorResponse
+
+func (response ListWorkspaceRoutes404JSONResponse) VisitListWorkspaceRoutesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkspaceRouteRequestObject struct {
+	WorkspaceId WorkspaceId `json:"workspaceId"`
+	Params      CreateWorkspaceRouteParams
+	Body        *CreateWorkspaceRouteJSONRequestBody
+}
+
+type CreateWorkspaceRouteResponseObject interface {
+	VisitCreateWorkspaceRouteResponse(w http.ResponseWriter) error
+}
+
+type CreateWorkspaceRoute202JSONResponse WorkspaceRouteChange
+
+func (response CreateWorkspaceRoute202JSONResponse) VisitCreateWorkspaceRouteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkspaceRoute400JSONResponse struct{ ErrorJSONResponse }
+
+func (response CreateWorkspaceRoute400JSONResponse) VisitCreateWorkspaceRouteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkspaceRoute401JSONResponse ErrorResponse
+
+func (response CreateWorkspaceRoute401JSONResponse) VisitCreateWorkspaceRouteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkspaceRoute403JSONResponse ErrorResponse
+
+func (response CreateWorkspaceRoute403JSONResponse) VisitCreateWorkspaceRouteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkspaceRoute404JSONResponse ErrorResponse
+
+func (response CreateWorkspaceRoute404JSONResponse) VisitCreateWorkspaceRouteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkspaceRoute409JSONResponse ErrorResponse
+
+func (response CreateWorkspaceRoute409JSONResponse) VisitCreateWorkspaceRouteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkspaceRoute422JSONResponse struct {
+	IdempotencyKeyReusedJSONResponse
+}
+
+func (response CreateWorkspaceRoute422JSONResponse) VisitCreateWorkspaceRouteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkspaceRoute429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response CreateWorkspaceRoute429JSONResponse) VisitCreateWorkspaceRouteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteWorkspaceRouteRequestObject struct {
+	WorkspaceId WorkspaceId `json:"workspaceId"`
+	RouteId     string      `json:"routeId"`
+}
+
+type DeleteWorkspaceRouteResponseObject interface {
+	VisitDeleteWorkspaceRouteResponse(w http.ResponseWriter) error
+}
+
+type DeleteWorkspaceRoute202JSONResponse WorkspaceRouteChange
+
+func (response DeleteWorkspaceRoute202JSONResponse) VisitDeleteWorkspaceRouteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteWorkspaceRoute401JSONResponse struct{ ErrorJSONResponse }
+
+func (response DeleteWorkspaceRoute401JSONResponse) VisitDeleteWorkspaceRouteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteWorkspaceRoute403JSONResponse ErrorResponse
+
+func (response DeleteWorkspaceRoute403JSONResponse) VisitDeleteWorkspaceRouteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteWorkspaceRoute404JSONResponse ErrorResponse
+
+func (response DeleteWorkspaceRoute404JSONResponse) VisitDeleteWorkspaceRouteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteWorkspaceRoute409JSONResponse ErrorResponse
+
+func (response DeleteWorkspaceRoute409JSONResponse) VisitDeleteWorkspaceRouteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteWorkspaceRoute429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response DeleteWorkspaceRoute429JSONResponse) VisitDeleteWorkspaceRouteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkspaceUsageRequestObject struct {
+	WorkspaceId WorkspaceId `json:"workspaceId"`
+}
+
+type GetWorkspaceUsageResponseObject interface {
+	VisitGetWorkspaceUsageResponse(w http.ResponseWriter) error
+}
+
+type GetWorkspaceUsage200JSONResponse WorkspaceUsage
+
+func (response GetWorkspaceUsage200JSONResponse) VisitGetWorkspaceUsageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkspaceUsage401JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetWorkspaceUsage401JSONResponse) VisitGetWorkspaceUsageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkspaceUsage404JSONResponse ErrorResponse
+
+func (response GetWorkspaceUsage404JSONResponse) VisitGetWorkspaceUsageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CordonWorkspaceRequestObject struct {
+	WorkspaceId WorkspaceId `json:"workspaceId"`
+}
+
+type CordonWorkspaceResponseObject interface {
+	VisitCordonWorkspaceResponse(w http.ResponseWriter) error
+}
+
+type CordonWorkspace200JSONResponse WorkspaceChange
+
+func (response CordonWorkspace200JSONResponse) VisitCordonWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CordonWorkspace202JSONResponse WorkspaceChange
+
+func (response CordonWorkspace202JSONResponse) VisitCordonWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CordonWorkspace401JSONResponse struct{ ErrorJSONResponse }
+
+func (response CordonWorkspace401JSONResponse) VisitCordonWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CordonWorkspace403JSONResponse ErrorResponse
+
+func (response CordonWorkspace403JSONResponse) VisitCordonWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CordonWorkspace404JSONResponse ErrorResponse
+
+func (response CordonWorkspace404JSONResponse) VisitCordonWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CordonWorkspace409JSONResponse ErrorResponse
+
+func (response CordonWorkspace409JSONResponse) VisitCordonWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CordonWorkspace429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response CordonWorkspace429JSONResponse) VisitCordonWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UncordonWorkspaceRequestObject struct {
+	WorkspaceId WorkspaceId `json:"workspaceId"`
+}
+
+type UncordonWorkspaceResponseObject interface {
+	VisitUncordonWorkspaceResponse(w http.ResponseWriter) error
+}
+
+type UncordonWorkspace200JSONResponse WorkspaceChange
+
+func (response UncordonWorkspace200JSONResponse) VisitUncordonWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UncordonWorkspace202JSONResponse WorkspaceChange
+
+func (response UncordonWorkspace202JSONResponse) VisitUncordonWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UncordonWorkspace401JSONResponse struct{ ErrorJSONResponse }
+
+func (response UncordonWorkspace401JSONResponse) VisitUncordonWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UncordonWorkspace403JSONResponse ErrorResponse
+
+func (response UncordonWorkspace403JSONResponse) VisitUncordonWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UncordonWorkspace404JSONResponse ErrorResponse
+
+func (response UncordonWorkspace404JSONResponse) VisitUncordonWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UncordonWorkspace409JSONResponse ErrorResponse
+
+func (response UncordonWorkspace409JSONResponse) VisitUncordonWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UncordonWorkspace429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response UncordonWorkspace429JSONResponse) VisitUncordonWorkspaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// ListAdminClusterGrants Every grant of every organization, with what its Workspaces hold (Platform Admin)
+	// (GET /admin/cluster-grants)
+	ListAdminClusterGrants(ctx context.Context, request ListAdminClusterGrantsRequestObject) (ListAdminClusterGrantsResponseObject, error)
+	// ListAdminClusters The cluster registry (Platform Admin)
+	// (GET /admin/clusters)
+	ListAdminClusters(ctx context.Context, request ListAdminClustersRequestObject) (ListAdminClustersResponseObject, error)
+	// RegisterCluster Register a cluster; it stays Registered until an Admin marks it Ready (Platform Admin)
+	// (POST /admin/clusters)
+	RegisterCluster(ctx context.Context, request RegisterClusterRequestObject) (RegisterClusterResponseObject, error)
+	// DeleteCluster Delete a cluster registered by mistake (Platform Admin)
+	// (DELETE /admin/clusters/{clusterId})
+	DeleteCluster(ctx context.Context, request DeleteClusterRequestObject) (DeleteClusterResponseObject, error)
+	// PatchCluster Change a cluster's metadata or status (Platform Admin)
+	// (PATCH /admin/clusters/{clusterId})
+	PatchCluster(ctx context.Context, request PatchClusterRequestObject) (PatchClusterResponseObject, error)
+	// ListNetworkPools A cluster's network pools (Platform Admin)
+	// (GET /admin/clusters/{clusterId}/network-pools)
+	ListNetworkPools(ctx context.Context, request ListNetworkPoolsRequestObject) (ListNetworkPoolsResponseObject, error)
+	// CreateNetworkPool Add a network pool to a cluster (Platform Admin)
+	// (POST /admin/clusters/{clusterId}/network-pools)
+	CreateNetworkPool(ctx context.Context, request CreateNetworkPoolRequestObject) (CreateNetworkPoolResponseObject, error)
+	// PatchNetworkPool Change a network pool's ranges or prefix lengths (Platform Admin)
+	// (PATCH /admin/clusters/{clusterId}/network-pools/{poolId})
+	PatchNetworkPool(ctx context.Context, request PatchNetworkPoolRequestObject) (PatchNetworkPoolResponseObject, error)
+	// ListClusterNodes The nodes of a cluster as last reported, free, in a pool or dedicated (Platform Admin)
+	// (GET /admin/clusters/{clusterId}/nodes)
+	ListClusterNodes(ctx context.Context, request ListClusterNodesRequestObject) (ListClusterNodesResponseObject, error)
+	// ListSharedPools A cluster's shared pools with their nodes and capacity (Platform Admin)
+	// (GET /admin/clusters/{clusterId}/shared-pools)
+	ListSharedPools(ctx context.Context, request ListSharedPoolsRequestObject) (ListSharedPoolsResponseObject, error)
+	// CreateSharedPool Add a shared pool to a cluster (Platform Admin)
+	// (POST /admin/clusters/{clusterId}/shared-pools)
+	CreateSharedPool(ctx context.Context, request CreateSharedPoolRequestObject) (CreateSharedPoolResponseObject, error)
+	// PutSharedPool Change a shared pool's name, overcommit ratio, system reserve and nodes (Platform Admin)
+	// (PUT /admin/clusters/{clusterId}/shared-pools/{poolId})
+	PutSharedPool(ctx context.Context, request PutSharedPoolRequestObject) (PutSharedPoolResponseObject, error)
+	// GetPlatformHealth The parts the platform needs, the work in hand and each cluster's pools (Platform Admin)
+	// (GET /admin/health)
+	GetPlatformHealth(ctx context.Context, request GetPlatformHealthRequestObject) (GetPlatformHealthResponseObject, error)
+	// GetOnboardingPolicy What approving a request proposes (Platform Admin)
+	// (GET /admin/onboarding-policy)
+	GetOnboardingPolicy(ctx context.Context, request GetOnboardingPolicyRequestObject) (GetOnboardingPolicyResponseObject, error)
+	// PutOnboardingPolicy Replace the onboarding policy (Platform Admin)
+	// (PUT /admin/onboarding-policy)
+	PutOnboardingPolicy(ctx context.Context, request PutOnboardingPolicyRequestObject) (PutOnboardingPolicyResponseObject, error)
+	// ListAdminOperations Operations of every organization and of clusters, newest first (Platform Admin)
+	// (GET /admin/operations)
+	ListAdminOperations(ctx context.Context, request ListAdminOperationsRequestObject) (ListAdminOperationsResponseObject, error)
 	// AdminListOrganizations Every organization with its owner, oldest first (Platform Admin)
 	// (GET /admin/organizations)
 	AdminListOrganizations(ctx context.Context, request AdminListOrganizationsRequestObject) (AdminListOrganizationsResponseObject, error)
+	// CreateAdminOrganization Create an Active organization for a customer, with its owner, entitlement and default cluster grant (Platform Admin)
+	// (POST /admin/organizations)
+	CreateAdminOrganization(ctx context.Context, request CreateAdminOrganizationRequestObject) (CreateAdminOrganizationResponseObject, error)
+	// DeleteAdminOrganization Delete an empty organization (Platform Admin)
+	// (DELETE /admin/organizations/{orgId})
+	DeleteAdminOrganization(ctx context.Context, request DeleteAdminOrganizationRequestObject) (DeleteAdminOrganizationResponseObject, error)
+	// GetAdminOrganization One organization with its entitlement, cluster grants and usage (Platform Admin)
+	// (GET /admin/organizations/{orgId})
+	GetAdminOrganization(ctx context.Context, request GetAdminOrganizationRequestObject) (GetAdminOrganizationResponseObject, error)
+	// DeleteClusterGrant Take an organization's grant on a cluster away (Platform Admin)
+	// (DELETE /admin/organizations/{orgId}/cluster-grants/{clusterId})
+	DeleteClusterGrant(ctx context.Context, request DeleteClusterGrantRequestObject) (DeleteClusterGrantResponseObject, error)
+	// PutClusterGrant Give an Active organization a grant on a cluster, or change it (Platform Admin)
+	// (PUT /admin/organizations/{orgId}/cluster-grants/{clusterId})
+	PutClusterGrant(ctx context.Context, request PutClusterGrantRequestObject) (PutClusterGrantResponseObject, error)
+	// PutDedicatedNodes Set the nodes an organization holds on a cluster (Platform Admin)
+	// (PUT /admin/organizations/{orgId}/cluster-grants/{clusterId}/dedicated-nodes)
+	PutDedicatedNodes(ctx context.Context, request PutDedicatedNodesRequestObject) (PutDedicatedNodesResponseObject, error)
+	// PutAdminEntitlement Change an organization's entitlement (Platform Admin)
+	// (PUT /admin/organizations/{orgId}/entitlement)
+	PutAdminEntitlement(ctx context.Context, request PutAdminEntitlementRequestObject) (PutAdminEntitlementResponseObject, error)
 	// ApproveOrganization Approve an organization request with its entitlement and default cluster grant (Platform Admin)
 	// (POST /admin/organizations/{orgId}:approve)
 	ApproveOrganization(ctx context.Context, request ApproveOrganizationRequestObject) (ApproveOrganizationResponseObject, error)
 	// RejectOrganization Reject an organization request with a reason the requester sees (Platform Admin)
 	// (POST /admin/organizations/{orgId}:reject)
 	RejectOrganization(ctx context.Context, request RejectOrganizationRequestObject) (RejectOrganizationResponseObject, error)
+	// ListAdminUsers Users who have logged in, by email (Platform Admin)
+	// (GET /admin/users)
+	ListAdminUsers(ctx context.Context, request ListAdminUsersRequestObject) (ListAdminUsersResponseObject, error)
+	// DisableUser Disable a user's account (Platform Admin)
+	// (POST /admin/users/{userId}:disable)
+	DisableUser(ctx context.Context, request DisableUserRequestObject) (DisableUserResponseObject, error)
+	// EnableUser Enable a disabled user's account again (Platform Admin)
+	// (POST /admin/users/{userId}:enable)
+	EnableUser(ctx context.Context, request EnableUserRequestObject) (EnableUserResponseObject, error)
 	// DeleteGroup Delete a group (OrgOwner or OrgAdmin of its organization)
 	// (DELETE /groups/{groupId})
 	DeleteGroup(ctx context.Context, request DeleteGroupRequestObject) (DeleteGroupResponseObject, error)
@@ -5264,6 +14611,12 @@ type StrictServerInterface interface {
 	// GetOperation Progress of an asynchronous change (any member of its organization, or a Platform Admin)
 	// (GET /operations/{operationId})
 	GetOperation(ctx context.Context, request GetOperationRequestObject) (GetOperationResponseObject, error)
+	// GetOperationEvents Follow an operation as server-sent events (who may read it)
+	// (GET /operations/{operationId}/events)
+	GetOperationEvents(ctx context.Context, request GetOperationEventsRequestObject) (GetOperationEventsResponseObject, error)
+	// ForceOperation Force a Blocked Workspace delete past what holds it (Platform Admin)
+	// (POST /operations/{operationId}:force)
+	ForceOperation(ctx context.Context, request ForceOperationRequestObject) (ForceOperationResponseObject, error)
 	// RetryOperation Retry a Failed operation (OrgOwner, OrgAdmin or Platform Admin)
 	// (POST /operations/{operationId}:retry)
 	RetryOperation(ctx context.Context, request RetryOperationRequestObject) (RetryOperationResponseObject, error)
@@ -5273,12 +14626,36 @@ type StrictServerInterface interface {
 	// CreateOrganization Request a new organization (PRODUCT-PLAN §4.2)
 	// (POST /organizations)
 	CreateOrganization(ctx context.Context, request CreateOrganizationRequestObject) (CreateOrganizationResponseObject, error)
+	// DeleteOrganization Delete the organization (OrgOwner)
+	// (DELETE /organizations/{orgId})
+	DeleteOrganization(ctx context.Context, request DeleteOrganizationRequestObject) (DeleteOrganizationResponseObject, error)
 	// GetOrganization Organization detail (any member)
 	// (GET /organizations/{orgId})
 	GetOrganization(ctx context.Context, request GetOrganizationRequestObject) (GetOrganizationResponseObject, error)
 	// PatchOrganization Update display name or description (OrgOwner or OrgAdmin). Slug is immutable.
 	// (PATCH /organizations/{orgId})
 	PatchOrganization(ctx context.Context, request PatchOrganizationRequestObject) (PatchOrganizationResponseObject, error)
+	// ListAuditEvents The organization's audit trail, newest first (OrgOwner or OrgAdmin)
+	// (GET /organizations/{orgId}/audit-events)
+	ListAuditEvents(ctx context.Context, request ListAuditEventsRequestObject) (ListAuditEventsResponseObject, error)
+	// ListOrgClusters The clusters the organization is granted, the default first (OrgOwner or OrgAdmin)
+	// (GET /organizations/{orgId}/clusters)
+	ListOrgClusters(ctx context.Context, request ListOrgClustersRequestObject) (ListOrgClustersResponseObject, error)
+	// GetOrgCluster One cluster the organization is granted (OrgOwner or OrgAdmin)
+	// (GET /organizations/{orgId}/clusters/{clusterId})
+	GetOrgCluster(ctx context.Context, request GetOrgClusterRequestObject) (GetOrgClusterResponseObject, error)
+	// GetComputeOptions Which compute modes the organization can use on a cluster, and why not (OrgOwner or OrgAdmin)
+	// (GET /organizations/{orgId}/clusters/{clusterId}/compute-options)
+	GetComputeOptions(ctx context.Context, request GetComputeOptionsRequestObject) (GetComputeOptionsResponseObject, error)
+	// ListOrgDedicatedNodes The nodes dedicated to the organization on a cluster, with their capacity (OrgOwner or OrgAdmin)
+	// (GET /organizations/{orgId}/clusters/{clusterId}/dedicated-nodes)
+	ListOrgDedicatedNodes(ctx context.Context, request ListOrgDedicatedNodesRequestObject) (ListOrgDedicatedNodesResponseObject, error)
+	// ListOrgNetworkPools The network pools of the organization's grant on a cluster (OrgOwner or OrgAdmin)
+	// (GET /organizations/{orgId}/clusters/{clusterId}/network-pools)
+	ListOrgNetworkPools(ctx context.Context, request ListOrgNetworkPoolsRequestObject) (ListOrgNetworkPoolsResponseObject, error)
+	// ListOrgSharedPools The shared pools of the organization's grant on a cluster, as a summary (OrgOwner or OrgAdmin)
+	// (GET /organizations/{orgId}/clusters/{clusterId}/shared-pools)
+	ListOrgSharedPools(ctx context.Context, request ListOrgSharedPoolsRequestObject) (ListOrgSharedPoolsResponseObject, error)
 	// GetEntitlement What the organization was granted (OrgOwner or OrgAdmin)
 	// (GET /organizations/{orgId}/entitlement)
 	GetEntitlement(ctx context.Context, request GetEntitlementRequestObject) (GetEntitlementResponseObject, error)
@@ -5306,12 +14683,24 @@ type StrictServerInterface interface {
 	// PatchMember Make a member an OrgAdmin or an OrgMember (OrgOwner or OrgAdmin)
 	// (PATCH /organizations/{orgId}/members/{userId})
 	PatchMember(ctx context.Context, request PatchMemberRequestObject) (PatchMemberResponseObject, error)
+	// GetNetworkPoolAvailability What is left in a network pool of the organization's grants, and its own blocks (OrgOwner or OrgAdmin)
+	// (GET /organizations/{orgId}/network-pools/{poolId}/availability)
+	GetNetworkPoolAvailability(ctx context.Context, request GetNetworkPoolAvailabilityRequestObject) (GetNetworkPoolAvailabilityResponseObject, error)
 	// GetOwnershipTransfer The ownership transfer waiting in the organization (its owner and its recipient)
 	// (GET /organizations/{orgId}/ownership-transfer)
 	GetOwnershipTransfer(ctx context.Context, request GetOwnershipTransferRequestObject) (GetOwnershipTransferResponseObject, error)
 	// GetUsage What the organization uses, next to its limits (OrgOwner or OrgAdmin)
 	// (GET /organizations/{orgId}/usage)
 	GetUsage(ctx context.Context, request GetUsageRequestObject) (GetUsageResponseObject, error)
+	// ListWorkspaces Workspaces of the organization, oldest first
+	// (GET /organizations/{orgId}/workspaces)
+	ListWorkspaces(ctx context.Context, request ListWorkspacesRequestObject) (ListWorkspacesResponseObject, error)
+	// CreateWorkspace Create a Workspace (OrgOwner or OrgAdmin)
+	// (POST /organizations/{orgId}/workspaces)
+	CreateWorkspace(ctx context.Context, request CreateWorkspaceRequestObject) (CreateWorkspaceResponseObject, error)
+	// ValidateWorkspace Check a Workspace before creating it (OrgOwner or OrgAdmin)
+	// (POST /organizations/{orgId}/workspaces:validate)
+	ValidateWorkspace(ctx context.Context, request ValidateWorkspaceRequestObject) (ValidateWorkspaceResponseObject, error)
 	// TransferOwnership Offer the organization to one of its OrgAdmins (OrgOwner only)
 	// (POST /organizations/{orgId}:transfer-ownership)
 	TransferOwnership(ctx context.Context, request TransferOwnershipRequestObject) (TransferOwnershipResponseObject, error)
@@ -5321,6 +14710,60 @@ type StrictServerInterface interface {
 	// AcceptOwnershipTransfer Become the owner (the recipient only)
 	// (POST /ownership-transfers/{transferId}:accept)
 	AcceptOwnershipTransfer(ctx context.Context, request AcceptOwnershipTransferRequestObject) (AcceptOwnershipTransferResponseObject, error)
+	// DeleteWorkspace Delete a Workspace with its Namespaces, workloads and volumes (OrgOwner, OrgAdmin or Platform Admin)
+	// (DELETE /workspaces/{workspaceId})
+	DeleteWorkspace(ctx context.Context, request DeleteWorkspaceRequestObject) (DeleteWorkspaceResponseObject, error)
+	// GetWorkspace Workspace detail
+	// (GET /workspaces/{workspaceId})
+	GetWorkspace(ctx context.Context, request GetWorkspaceRequestObject) (GetWorkspaceResponseObject, error)
+	// PatchWorkspace Change a Workspace's display name, quota or namespaceQuota (OrgOwner or OrgAdmin)
+	// (PATCH /workspaces/{workspaceId})
+	PatchWorkspace(ctx context.Context, request PatchWorkspaceRequestObject) (PatchWorkspaceResponseObject, error)
+	// ListWorkspaceBindings Groups bound to the Workspace and their role (anyone who sees the Workspace)
+	// (GET /workspaces/{workspaceId}/bindings)
+	ListWorkspaceBindings(ctx context.Context, request ListWorkspaceBindingsRequestObject) (ListWorkspaceBindingsResponseObject, error)
+	// DeleteWorkspaceBinding Take a group's role in the Workspace away (OrgOwner or OrgAdmin)
+	// (DELETE /workspaces/{workspaceId}/bindings/{groupId})
+	DeleteWorkspaceBinding(ctx context.Context, request DeleteWorkspaceBindingRequestObject) (DeleteWorkspaceBindingResponseObject, error)
+	// PutWorkspaceBinding Give a group of the organization a role in the Workspace (OrgOwner or OrgAdmin)
+	// (PUT /workspaces/{workspaceId}/bindings/{groupId})
+	PutWorkspaceBinding(ctx context.Context, request PutWorkspaceBindingRequestObject) (PutWorkspaceBindingResponseObject, error)
+	// GetWorkspaceConsoleLink The web console (Headlamp) of the Workspace's cluster (anyone who sees the Workspace)
+	// (GET /workspaces/{workspaceId}/console-link)
+	GetWorkspaceConsoleLink(ctx context.Context, request GetWorkspaceConsoleLinkRequestObject) (GetWorkspaceConsoleLinkResponseObject, error)
+	// GetWorkspaceKubeconfig A kubeconfig for the Workspace's cluster (anyone who sees the Workspace)
+	// (GET /workspaces/{workspaceId}/kubeconfig)
+	GetWorkspaceKubeconfig(ctx context.Context, request GetWorkspaceKubeconfigRequestObject) (GetWorkspaceKubeconfigResponseObject, error)
+	// ListWorkspaceNamespaces Namespaces of the Workspace, however created (anyone who sees the Workspace)
+	// (GET /workspaces/{workspaceId}/namespaces)
+	ListWorkspaceNamespaces(ctx context.Context, request ListWorkspaceNamespacesRequestObject) (ListWorkspaceNamespacesResponseObject, error)
+	// CreateWorkspaceNamespace Create a Namespace (OrgOwner, OrgAdmin, or a member of a group holding TenantOwner)
+	// (POST /workspaces/{workspaceId}/namespaces)
+	CreateWorkspaceNamespace(ctx context.Context, request CreateWorkspaceNamespaceRequestObject) (CreateWorkspaceNamespaceResponseObject, error)
+	// DeleteWorkspaceNamespace Delete a Namespace with everything in it (OrgOwner, OrgAdmin, or a member of a group holding TenantOwner)
+	// (DELETE /workspaces/{workspaceId}/namespaces/{name})
+	DeleteWorkspaceNamespace(ctx context.Context, request DeleteWorkspaceNamespaceRequestObject) (DeleteWorkspaceNamespaceResponseObject, error)
+	// ListWorkspaceOperations The Workspace's operations, newest first (anyone who sees it)
+	// (GET /workspaces/{workspaceId}/operations)
+	ListWorkspaceOperations(ctx context.Context, request ListWorkspaceOperationsRequestObject) (ListWorkspaceOperationsResponseObject, error)
+	// ListWorkspaceRoutes Routes of the Workspace (anyone who sees the Workspace)
+	// (GET /workspaces/{workspaceId}/routes)
+	ListWorkspaceRoutes(ctx context.Context, request ListWorkspaceRoutesRequestObject) (ListWorkspaceRoutesResponseObject, error)
+	// CreateWorkspaceRoute Publish a Service of the Workspace on the apps domain (OrgOwner, OrgAdmin, or a member of a group holding TenantOwner)
+	// (POST /workspaces/{workspaceId}/routes)
+	CreateWorkspaceRoute(ctx context.Context, request CreateWorkspaceRouteRequestObject) (CreateWorkspaceRouteResponseObject, error)
+	// DeleteWorkspaceRoute Take a Route down (OrgOwner, OrgAdmin, or a member of a group holding TenantOwner)
+	// (DELETE /workspaces/{workspaceId}/routes/{routeId})
+	DeleteWorkspaceRoute(ctx context.Context, request DeleteWorkspaceRouteRequestObject) (DeleteWorkspaceRouteResponseObject, error)
+	// GetWorkspaceUsage What the Workspace's Pods use of its quota, in all and per Namespace (anyone who sees it)
+	// (GET /workspaces/{workspaceId}/usage)
+	GetWorkspaceUsage(ctx context.Context, request GetWorkspaceUsageRequestObject) (GetWorkspaceUsageResponseObject, error)
+	// CordonWorkspace Freeze a Workspace (OrgOwner or OrgAdmin)
+	// (POST /workspaces/{workspaceId}:cordon)
+	CordonWorkspace(ctx context.Context, request CordonWorkspaceRequestObject) (CordonWorkspaceResponseObject, error)
+	// UncordonWorkspace Unfreeze a Cordoned Workspace (OrgOwner or OrgAdmin)
+	// (POST /workspaces/{workspaceId}:uncordon)
+	UncordonWorkspace(ctx context.Context, request UncordonWorkspaceRequestObject) (UncordonWorkspaceResponseObject, error)
 }
 
 type StrictHandlerFunc func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error)
@@ -5362,6 +14805,467 @@ type strictHandler struct {
 	options     StrictHTTPServerOptions
 }
 
+// ListAdminClusterGrants operation middleware
+func (sh *strictHandler) ListAdminClusterGrants(w http.ResponseWriter, r *http.Request, params ListAdminClusterGrantsParams) {
+	var request ListAdminClusterGrantsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListAdminClusterGrants(ctx, request.(ListAdminClusterGrantsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAdminClusterGrants")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListAdminClusterGrantsResponseObject); ok {
+		if err := validResponse.VisitListAdminClusterGrantsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListAdminClusters operation middleware
+func (sh *strictHandler) ListAdminClusters(w http.ResponseWriter, r *http.Request) {
+	var request ListAdminClustersRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListAdminClusters(ctx, request.(ListAdminClustersRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAdminClusters")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListAdminClustersResponseObject); ok {
+		if err := validResponse.VisitListAdminClustersResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RegisterCluster operation middleware
+func (sh *strictHandler) RegisterCluster(w http.ResponseWriter, r *http.Request, params RegisterClusterParams) {
+	var request RegisterClusterRequestObject
+
+	request.Params = params
+
+	var body RegisterClusterJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RegisterCluster(ctx, request.(RegisterClusterRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RegisterCluster")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RegisterClusterResponseObject); ok {
+		if err := validResponse.VisitRegisterClusterResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteCluster operation middleware
+func (sh *strictHandler) DeleteCluster(w http.ResponseWriter, r *http.Request, clusterId ClusterId) {
+	var request DeleteClusterRequestObject
+
+	request.ClusterId = clusterId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteCluster(ctx, request.(DeleteClusterRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteCluster")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteClusterResponseObject); ok {
+		if err := validResponse.VisitDeleteClusterResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PatchCluster operation middleware
+func (sh *strictHandler) PatchCluster(w http.ResponseWriter, r *http.Request, clusterId ClusterId) {
+	var request PatchClusterRequestObject
+
+	request.ClusterId = clusterId
+
+	var body PatchClusterJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PatchCluster(ctx, request.(PatchClusterRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PatchCluster")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PatchClusterResponseObject); ok {
+		if err := validResponse.VisitPatchClusterResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListNetworkPools operation middleware
+func (sh *strictHandler) ListNetworkPools(w http.ResponseWriter, r *http.Request, clusterId ClusterId) {
+	var request ListNetworkPoolsRequestObject
+
+	request.ClusterId = clusterId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListNetworkPools(ctx, request.(ListNetworkPoolsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListNetworkPools")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListNetworkPoolsResponseObject); ok {
+		if err := validResponse.VisitListNetworkPoolsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateNetworkPool operation middleware
+func (sh *strictHandler) CreateNetworkPool(w http.ResponseWriter, r *http.Request, clusterId ClusterId, params CreateNetworkPoolParams) {
+	var request CreateNetworkPoolRequestObject
+
+	request.ClusterId = clusterId
+	request.Params = params
+
+	var body CreateNetworkPoolJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateNetworkPool(ctx, request.(CreateNetworkPoolRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateNetworkPool")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateNetworkPoolResponseObject); ok {
+		if err := validResponse.VisitCreateNetworkPoolResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PatchNetworkPool operation middleware
+func (sh *strictHandler) PatchNetworkPool(w http.ResponseWriter, r *http.Request, clusterId ClusterId, poolId PoolId) {
+	var request PatchNetworkPoolRequestObject
+
+	request.ClusterId = clusterId
+	request.PoolId = poolId
+
+	var body PatchNetworkPoolJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PatchNetworkPool(ctx, request.(PatchNetworkPoolRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PatchNetworkPool")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PatchNetworkPoolResponseObject); ok {
+		if err := validResponse.VisitPatchNetworkPoolResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListClusterNodes operation middleware
+func (sh *strictHandler) ListClusterNodes(w http.ResponseWriter, r *http.Request, clusterId ClusterId) {
+	var request ListClusterNodesRequestObject
+
+	request.ClusterId = clusterId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListClusterNodes(ctx, request.(ListClusterNodesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListClusterNodes")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListClusterNodesResponseObject); ok {
+		if err := validResponse.VisitListClusterNodesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListSharedPools operation middleware
+func (sh *strictHandler) ListSharedPools(w http.ResponseWriter, r *http.Request, clusterId ClusterId) {
+	var request ListSharedPoolsRequestObject
+
+	request.ClusterId = clusterId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListSharedPools(ctx, request.(ListSharedPoolsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListSharedPools")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListSharedPoolsResponseObject); ok {
+		if err := validResponse.VisitListSharedPoolsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateSharedPool operation middleware
+func (sh *strictHandler) CreateSharedPool(w http.ResponseWriter, r *http.Request, clusterId ClusterId, params CreateSharedPoolParams) {
+	var request CreateSharedPoolRequestObject
+
+	request.ClusterId = clusterId
+	request.Params = params
+
+	var body CreateSharedPoolJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateSharedPool(ctx, request.(CreateSharedPoolRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateSharedPool")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateSharedPoolResponseObject); ok {
+		if err := validResponse.VisitCreateSharedPoolResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutSharedPool operation middleware
+func (sh *strictHandler) PutSharedPool(w http.ResponseWriter, r *http.Request, clusterId ClusterId, poolId PoolId) {
+	var request PutSharedPoolRequestObject
+
+	request.ClusterId = clusterId
+	request.PoolId = poolId
+
+	var body PutSharedPoolJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PutSharedPool(ctx, request.(PutSharedPoolRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutSharedPool")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutSharedPoolResponseObject); ok {
+		if err := validResponse.VisitPutSharedPoolResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPlatformHealth operation middleware
+func (sh *strictHandler) GetPlatformHealth(w http.ResponseWriter, r *http.Request) {
+	var request GetPlatformHealthRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetPlatformHealth(ctx, request.(GetPlatformHealthRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPlatformHealth")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPlatformHealthResponseObject); ok {
+		if err := validResponse.VisitGetPlatformHealthResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetOnboardingPolicy operation middleware
+func (sh *strictHandler) GetOnboardingPolicy(w http.ResponseWriter, r *http.Request) {
+	var request GetOnboardingPolicyRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetOnboardingPolicy(ctx, request.(GetOnboardingPolicyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetOnboardingPolicy")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetOnboardingPolicyResponseObject); ok {
+		if err := validResponse.VisitGetOnboardingPolicyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutOnboardingPolicy operation middleware
+func (sh *strictHandler) PutOnboardingPolicy(w http.ResponseWriter, r *http.Request) {
+	var request PutOnboardingPolicyRequestObject
+
+	var body PutOnboardingPolicyJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PutOnboardingPolicy(ctx, request.(PutOnboardingPolicyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutOnboardingPolicy")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutOnboardingPolicyResponseObject); ok {
+		if err := validResponse.VisitPutOnboardingPolicyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListAdminOperations operation middleware
+func (sh *strictHandler) ListAdminOperations(w http.ResponseWriter, r *http.Request, params ListAdminOperationsParams) {
+	var request ListAdminOperationsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListAdminOperations(ctx, request.(ListAdminOperationsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAdminOperations")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListAdminOperationsResponseObject); ok {
+		if err := validResponse.VisitListAdminOperationsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // AdminListOrganizations operation middleware
 func (sh *strictHandler) AdminListOrganizations(w http.ResponseWriter, r *http.Request, params AdminListOrganizationsParams) {
 	var request AdminListOrganizationsRequestObject
@@ -5381,6 +15285,219 @@ func (sh *strictHandler) AdminListOrganizations(w http.ResponseWriter, r *http.R
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(AdminListOrganizationsResponseObject); ok {
 		if err := validResponse.VisitAdminListOrganizationsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateAdminOrganization operation middleware
+func (sh *strictHandler) CreateAdminOrganization(w http.ResponseWriter, r *http.Request, params CreateAdminOrganizationParams) {
+	var request CreateAdminOrganizationRequestObject
+
+	request.Params = params
+
+	var body CreateAdminOrganizationJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateAdminOrganization(ctx, request.(CreateAdminOrganizationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateAdminOrganization")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateAdminOrganizationResponseObject); ok {
+		if err := validResponse.VisitCreateAdminOrganizationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteAdminOrganization operation middleware
+func (sh *strictHandler) DeleteAdminOrganization(w http.ResponseWriter, r *http.Request, orgId AdminOrgId) {
+	var request DeleteAdminOrganizationRequestObject
+
+	request.OrgId = orgId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteAdminOrganization(ctx, request.(DeleteAdminOrganizationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteAdminOrganization")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteAdminOrganizationResponseObject); ok {
+		if err := validResponse.VisitDeleteAdminOrganizationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetAdminOrganization operation middleware
+func (sh *strictHandler) GetAdminOrganization(w http.ResponseWriter, r *http.Request, orgId AdminOrgId) {
+	var request GetAdminOrganizationRequestObject
+
+	request.OrgId = orgId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetAdminOrganization(ctx, request.(GetAdminOrganizationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAdminOrganization")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetAdminOrganizationResponseObject); ok {
+		if err := validResponse.VisitGetAdminOrganizationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteClusterGrant operation middleware
+func (sh *strictHandler) DeleteClusterGrant(w http.ResponseWriter, r *http.Request, orgId AdminOrgId, clusterId ClusterId) {
+	var request DeleteClusterGrantRequestObject
+
+	request.OrgId = orgId
+	request.ClusterId = clusterId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteClusterGrant(ctx, request.(DeleteClusterGrantRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteClusterGrant")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteClusterGrantResponseObject); ok {
+		if err := validResponse.VisitDeleteClusterGrantResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutClusterGrant operation middleware
+func (sh *strictHandler) PutClusterGrant(w http.ResponseWriter, r *http.Request, orgId AdminOrgId, clusterId ClusterId) {
+	var request PutClusterGrantRequestObject
+
+	request.OrgId = orgId
+	request.ClusterId = clusterId
+
+	var body PutClusterGrantJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PutClusterGrant(ctx, request.(PutClusterGrantRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutClusterGrant")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutClusterGrantResponseObject); ok {
+		if err := validResponse.VisitPutClusterGrantResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutDedicatedNodes operation middleware
+func (sh *strictHandler) PutDedicatedNodes(w http.ResponseWriter, r *http.Request, orgId AdminOrgId, clusterId ClusterId) {
+	var request PutDedicatedNodesRequestObject
+
+	request.OrgId = orgId
+	request.ClusterId = clusterId
+
+	var body PutDedicatedNodesJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PutDedicatedNodes(ctx, request.(PutDedicatedNodesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutDedicatedNodes")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutDedicatedNodesResponseObject); ok {
+		if err := validResponse.VisitPutDedicatedNodesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutAdminEntitlement operation middleware
+func (sh *strictHandler) PutAdminEntitlement(w http.ResponseWriter, r *http.Request, orgId AdminOrgId) {
+	var request PutAdminEntitlementRequestObject
+
+	request.OrgId = orgId
+
+	var body PutAdminEntitlementJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PutAdminEntitlement(ctx, request.(PutAdminEntitlementRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutAdminEntitlement")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutAdminEntitlementResponseObject); ok {
+		if err := validResponse.VisitPutAdminEntitlementResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -5449,6 +15566,84 @@ func (sh *strictHandler) RejectOrganization(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RejectOrganizationResponseObject); ok {
 		if err := validResponse.VisitRejectOrganizationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListAdminUsers operation middleware
+func (sh *strictHandler) ListAdminUsers(w http.ResponseWriter, r *http.Request, params ListAdminUsersParams) {
+	var request ListAdminUsersRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListAdminUsers(ctx, request.(ListAdminUsersRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAdminUsers")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListAdminUsersResponseObject); ok {
+		if err := validResponse.VisitListAdminUsersResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DisableUser operation middleware
+func (sh *strictHandler) DisableUser(w http.ResponseWriter, r *http.Request, userId string) {
+	var request DisableUserRequestObject
+
+	request.UserId = userId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DisableUser(ctx, request.(DisableUserRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DisableUser")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DisableUserResponseObject); ok {
+		if err := validResponse.VisitDisableUserResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// EnableUser operation middleware
+func (sh *strictHandler) EnableUser(w http.ResponseWriter, r *http.Request, userId string) {
+	var request EnableUserRequestObject
+
+	request.UserId = userId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.EnableUser(ctx, request.(EnableUserRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "EnableUser")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(EnableUserResponseObject); ok {
+		if err := validResponse.VisitEnableUserResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -5698,6 +15893,58 @@ func (sh *strictHandler) GetOperation(w http.ResponseWriter, r *http.Request, op
 	}
 }
 
+// GetOperationEvents operation middleware
+func (sh *strictHandler) GetOperationEvents(w http.ResponseWriter, r *http.Request, operationId OperationId) {
+	var request GetOperationEventsRequestObject
+
+	request.OperationId = operationId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetOperationEvents(ctx, request.(GetOperationEventsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetOperationEvents")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetOperationEventsResponseObject); ok {
+		if err := validResponse.VisitGetOperationEventsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ForceOperation operation middleware
+func (sh *strictHandler) ForceOperation(w http.ResponseWriter, r *http.Request, operationId OperationId) {
+	var request ForceOperationRequestObject
+
+	request.OperationId = operationId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ForceOperation(ctx, request.(ForceOperationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ForceOperation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ForceOperationResponseObject); ok {
+		if err := validResponse.VisitForceOperationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // RetryOperation operation middleware
 func (sh *strictHandler) RetryOperation(w http.ResponseWriter, r *http.Request, operationId OperationId, params RetryOperationParams) {
 	var request RetryOperationRequestObject
@@ -5784,6 +16031,32 @@ func (sh *strictHandler) CreateOrganization(w http.ResponseWriter, r *http.Reque
 	}
 }
 
+// DeleteOrganization operation middleware
+func (sh *strictHandler) DeleteOrganization(w http.ResponseWriter, r *http.Request, orgId OrgId) {
+	var request DeleteOrganizationRequestObject
+
+	request.OrgId = orgId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteOrganization(ctx, request.(DeleteOrganizationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteOrganization")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteOrganizationResponseObject); ok {
+		if err := validResponse.VisitDeleteOrganizationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetOrganization operation middleware
 func (sh *strictHandler) GetOrganization(w http.ResponseWriter, r *http.Request, orgId OrgId) {
 	var request GetOrganizationRequestObject
@@ -5836,6 +16109,194 @@ func (sh *strictHandler) PatchOrganization(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PatchOrganizationResponseObject); ok {
 		if err := validResponse.VisitPatchOrganizationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListAuditEvents operation middleware
+func (sh *strictHandler) ListAuditEvents(w http.ResponseWriter, r *http.Request, orgId OrgId, params ListAuditEventsParams) {
+	var request ListAuditEventsRequestObject
+
+	request.OrgId = orgId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListAuditEvents(ctx, request.(ListAuditEventsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAuditEvents")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListAuditEventsResponseObject); ok {
+		if err := validResponse.VisitListAuditEventsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListOrgClusters operation middleware
+func (sh *strictHandler) ListOrgClusters(w http.ResponseWriter, r *http.Request, orgId OrgId) {
+	var request ListOrgClustersRequestObject
+
+	request.OrgId = orgId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListOrgClusters(ctx, request.(ListOrgClustersRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListOrgClusters")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListOrgClustersResponseObject); ok {
+		if err := validResponse.VisitListOrgClustersResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetOrgCluster operation middleware
+func (sh *strictHandler) GetOrgCluster(w http.ResponseWriter, r *http.Request, orgId OrgId, clusterId ClusterId) {
+	var request GetOrgClusterRequestObject
+
+	request.OrgId = orgId
+	request.ClusterId = clusterId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetOrgCluster(ctx, request.(GetOrgClusterRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetOrgCluster")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetOrgClusterResponseObject); ok {
+		if err := validResponse.VisitGetOrgClusterResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetComputeOptions operation middleware
+func (sh *strictHandler) GetComputeOptions(w http.ResponseWriter, r *http.Request, orgId OrgId, clusterId ClusterId) {
+	var request GetComputeOptionsRequestObject
+
+	request.OrgId = orgId
+	request.ClusterId = clusterId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetComputeOptions(ctx, request.(GetComputeOptionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetComputeOptions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetComputeOptionsResponseObject); ok {
+		if err := validResponse.VisitGetComputeOptionsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListOrgDedicatedNodes operation middleware
+func (sh *strictHandler) ListOrgDedicatedNodes(w http.ResponseWriter, r *http.Request, orgId OrgId, clusterId ClusterId) {
+	var request ListOrgDedicatedNodesRequestObject
+
+	request.OrgId = orgId
+	request.ClusterId = clusterId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListOrgDedicatedNodes(ctx, request.(ListOrgDedicatedNodesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListOrgDedicatedNodes")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListOrgDedicatedNodesResponseObject); ok {
+		if err := validResponse.VisitListOrgDedicatedNodesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListOrgNetworkPools operation middleware
+func (sh *strictHandler) ListOrgNetworkPools(w http.ResponseWriter, r *http.Request, orgId OrgId, clusterId ClusterId) {
+	var request ListOrgNetworkPoolsRequestObject
+
+	request.OrgId = orgId
+	request.ClusterId = clusterId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListOrgNetworkPools(ctx, request.(ListOrgNetworkPoolsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListOrgNetworkPools")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListOrgNetworkPoolsResponseObject); ok {
+		if err := validResponse.VisitListOrgNetworkPoolsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListOrgSharedPools operation middleware
+func (sh *strictHandler) ListOrgSharedPools(w http.ResponseWriter, r *http.Request, orgId OrgId, clusterId ClusterId) {
+	var request ListOrgSharedPoolsRequestObject
+
+	request.OrgId = orgId
+	request.ClusterId = clusterId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListOrgSharedPools(ctx, request.(ListOrgSharedPoolsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListOrgSharedPools")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListOrgSharedPoolsResponseObject); ok {
+		if err := validResponse.VisitListOrgSharedPoolsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -6104,6 +16565,33 @@ func (sh *strictHandler) PatchMember(w http.ResponseWriter, r *http.Request, org
 	}
 }
 
+// GetNetworkPoolAvailability operation middleware
+func (sh *strictHandler) GetNetworkPoolAvailability(w http.ResponseWriter, r *http.Request, orgId OrgId, poolId PoolId) {
+	var request GetNetworkPoolAvailabilityRequestObject
+
+	request.OrgId = orgId
+	request.PoolId = poolId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetNetworkPoolAvailability(ctx, request.(GetNetworkPoolAvailabilityRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetNetworkPoolAvailability")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetNetworkPoolAvailabilityResponseObject); ok {
+		if err := validResponse.VisitGetNetworkPoolAvailabilityResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetOwnershipTransfer operation middleware
 func (sh *strictHandler) GetOwnershipTransfer(w http.ResponseWriter, r *http.Request, orgId OrgId) {
 	var request GetOwnershipTransferRequestObject
@@ -6149,6 +16637,99 @@ func (sh *strictHandler) GetUsage(w http.ResponseWriter, r *http.Request, orgId 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetUsageResponseObject); ok {
 		if err := validResponse.VisitGetUsageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListWorkspaces operation middleware
+func (sh *strictHandler) ListWorkspaces(w http.ResponseWriter, r *http.Request, orgId OrgId) {
+	var request ListWorkspacesRequestObject
+
+	request.OrgId = orgId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListWorkspaces(ctx, request.(ListWorkspacesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListWorkspaces")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListWorkspacesResponseObject); ok {
+		if err := validResponse.VisitListWorkspacesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateWorkspace operation middleware
+func (sh *strictHandler) CreateWorkspace(w http.ResponseWriter, r *http.Request, orgId OrgId, params CreateWorkspaceParams) {
+	var request CreateWorkspaceRequestObject
+
+	request.OrgId = orgId
+	request.Params = params
+
+	var body CreateWorkspaceJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateWorkspace(ctx, request.(CreateWorkspaceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateWorkspace")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateWorkspaceResponseObject); ok {
+		if err := validResponse.VisitCreateWorkspaceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ValidateWorkspace operation middleware
+func (sh *strictHandler) ValidateWorkspace(w http.ResponseWriter, r *http.Request, orgId OrgId) {
+	var request ValidateWorkspaceRequestObject
+
+	request.OrgId = orgId
+
+	var body ValidateWorkspaceJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ValidateWorkspace(ctx, request.(ValidateWorkspaceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ValidateWorkspace")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ValidateWorkspaceResponseObject); ok {
+		if err := validResponse.VisitValidateWorkspaceResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -6241,158 +16822,871 @@ func (sh *strictHandler) AcceptOwnershipTransfer(w http.ResponseWriter, r *http.
 	}
 }
 
+// DeleteWorkspace operation middleware
+func (sh *strictHandler) DeleteWorkspace(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, params DeleteWorkspaceParams) {
+	var request DeleteWorkspaceRequestObject
+
+	request.WorkspaceId = workspaceId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteWorkspace(ctx, request.(DeleteWorkspaceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteWorkspace")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteWorkspaceResponseObject); ok {
+		if err := validResponse.VisitDeleteWorkspaceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetWorkspace operation middleware
+func (sh *strictHandler) GetWorkspace(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId) {
+	var request GetWorkspaceRequestObject
+
+	request.WorkspaceId = workspaceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetWorkspace(ctx, request.(GetWorkspaceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetWorkspace")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetWorkspaceResponseObject); ok {
+		if err := validResponse.VisitGetWorkspaceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PatchWorkspace operation middleware
+func (sh *strictHandler) PatchWorkspace(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId) {
+	var request PatchWorkspaceRequestObject
+
+	request.WorkspaceId = workspaceId
+
+	var body PatchWorkspaceJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PatchWorkspace(ctx, request.(PatchWorkspaceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PatchWorkspace")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PatchWorkspaceResponseObject); ok {
+		if err := validResponse.VisitPatchWorkspaceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListWorkspaceBindings operation middleware
+func (sh *strictHandler) ListWorkspaceBindings(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId) {
+	var request ListWorkspaceBindingsRequestObject
+
+	request.WorkspaceId = workspaceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListWorkspaceBindings(ctx, request.(ListWorkspaceBindingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListWorkspaceBindings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListWorkspaceBindingsResponseObject); ok {
+		if err := validResponse.VisitListWorkspaceBindingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteWorkspaceBinding operation middleware
+func (sh *strictHandler) DeleteWorkspaceBinding(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, groupId GroupId) {
+	var request DeleteWorkspaceBindingRequestObject
+
+	request.WorkspaceId = workspaceId
+	request.GroupId = groupId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteWorkspaceBinding(ctx, request.(DeleteWorkspaceBindingRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteWorkspaceBinding")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteWorkspaceBindingResponseObject); ok {
+		if err := validResponse.VisitDeleteWorkspaceBindingResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutWorkspaceBinding operation middleware
+func (sh *strictHandler) PutWorkspaceBinding(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, groupId GroupId) {
+	var request PutWorkspaceBindingRequestObject
+
+	request.WorkspaceId = workspaceId
+	request.GroupId = groupId
+
+	var body PutWorkspaceBindingJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PutWorkspaceBinding(ctx, request.(PutWorkspaceBindingRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutWorkspaceBinding")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutWorkspaceBindingResponseObject); ok {
+		if err := validResponse.VisitPutWorkspaceBindingResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetWorkspaceConsoleLink operation middleware
+func (sh *strictHandler) GetWorkspaceConsoleLink(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId) {
+	var request GetWorkspaceConsoleLinkRequestObject
+
+	request.WorkspaceId = workspaceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetWorkspaceConsoleLink(ctx, request.(GetWorkspaceConsoleLinkRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetWorkspaceConsoleLink")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetWorkspaceConsoleLinkResponseObject); ok {
+		if err := validResponse.VisitGetWorkspaceConsoleLinkResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetWorkspaceKubeconfig operation middleware
+func (sh *strictHandler) GetWorkspaceKubeconfig(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId) {
+	var request GetWorkspaceKubeconfigRequestObject
+
+	request.WorkspaceId = workspaceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetWorkspaceKubeconfig(ctx, request.(GetWorkspaceKubeconfigRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetWorkspaceKubeconfig")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetWorkspaceKubeconfigResponseObject); ok {
+		if err := validResponse.VisitGetWorkspaceKubeconfigResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListWorkspaceNamespaces operation middleware
+func (sh *strictHandler) ListWorkspaceNamespaces(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId) {
+	var request ListWorkspaceNamespacesRequestObject
+
+	request.WorkspaceId = workspaceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListWorkspaceNamespaces(ctx, request.(ListWorkspaceNamespacesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListWorkspaceNamespaces")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListWorkspaceNamespacesResponseObject); ok {
+		if err := validResponse.VisitListWorkspaceNamespacesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateWorkspaceNamespace operation middleware
+func (sh *strictHandler) CreateWorkspaceNamespace(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, params CreateWorkspaceNamespaceParams) {
+	var request CreateWorkspaceNamespaceRequestObject
+
+	request.WorkspaceId = workspaceId
+	request.Params = params
+
+	var body CreateWorkspaceNamespaceJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateWorkspaceNamespace(ctx, request.(CreateWorkspaceNamespaceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateWorkspaceNamespace")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateWorkspaceNamespaceResponseObject); ok {
+		if err := validResponse.VisitCreateWorkspaceNamespaceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteWorkspaceNamespace operation middleware
+func (sh *strictHandler) DeleteWorkspaceNamespace(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, name string) {
+	var request DeleteWorkspaceNamespaceRequestObject
+
+	request.WorkspaceId = workspaceId
+	request.Name = name
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteWorkspaceNamespace(ctx, request.(DeleteWorkspaceNamespaceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteWorkspaceNamespace")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteWorkspaceNamespaceResponseObject); ok {
+		if err := validResponse.VisitDeleteWorkspaceNamespaceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListWorkspaceOperations operation middleware
+func (sh *strictHandler) ListWorkspaceOperations(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, params ListWorkspaceOperationsParams) {
+	var request ListWorkspaceOperationsRequestObject
+
+	request.WorkspaceId = workspaceId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListWorkspaceOperations(ctx, request.(ListWorkspaceOperationsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListWorkspaceOperations")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListWorkspaceOperationsResponseObject); ok {
+		if err := validResponse.VisitListWorkspaceOperationsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListWorkspaceRoutes operation middleware
+func (sh *strictHandler) ListWorkspaceRoutes(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId) {
+	var request ListWorkspaceRoutesRequestObject
+
+	request.WorkspaceId = workspaceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListWorkspaceRoutes(ctx, request.(ListWorkspaceRoutesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListWorkspaceRoutes")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListWorkspaceRoutesResponseObject); ok {
+		if err := validResponse.VisitListWorkspaceRoutesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateWorkspaceRoute operation middleware
+func (sh *strictHandler) CreateWorkspaceRoute(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, params CreateWorkspaceRouteParams) {
+	var request CreateWorkspaceRouteRequestObject
+
+	request.WorkspaceId = workspaceId
+	request.Params = params
+
+	var body CreateWorkspaceRouteJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateWorkspaceRoute(ctx, request.(CreateWorkspaceRouteRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateWorkspaceRoute")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateWorkspaceRouteResponseObject); ok {
+		if err := validResponse.VisitCreateWorkspaceRouteResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteWorkspaceRoute operation middleware
+func (sh *strictHandler) DeleteWorkspaceRoute(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, routeId string) {
+	var request DeleteWorkspaceRouteRequestObject
+
+	request.WorkspaceId = workspaceId
+	request.RouteId = routeId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteWorkspaceRoute(ctx, request.(DeleteWorkspaceRouteRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteWorkspaceRoute")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteWorkspaceRouteResponseObject); ok {
+		if err := validResponse.VisitDeleteWorkspaceRouteResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetWorkspaceUsage operation middleware
+func (sh *strictHandler) GetWorkspaceUsage(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId) {
+	var request GetWorkspaceUsageRequestObject
+
+	request.WorkspaceId = workspaceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetWorkspaceUsage(ctx, request.(GetWorkspaceUsageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetWorkspaceUsage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetWorkspaceUsageResponseObject); ok {
+		if err := validResponse.VisitGetWorkspaceUsageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CordonWorkspace operation middleware
+func (sh *strictHandler) CordonWorkspace(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId) {
+	var request CordonWorkspaceRequestObject
+
+	request.WorkspaceId = workspaceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CordonWorkspace(ctx, request.(CordonWorkspaceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CordonWorkspace")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CordonWorkspaceResponseObject); ok {
+		if err := validResponse.VisitCordonWorkspaceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UncordonWorkspace operation middleware
+func (sh *strictHandler) UncordonWorkspace(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId) {
+	var request UncordonWorkspaceRequestObject
+
+	request.WorkspaceId = workspaceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UncordonWorkspace(ctx, request.(UncordonWorkspaceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UncordonWorkspace")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UncordonWorkspaceResponseObject); ok {
+		if err := validResponse.VisitUncordonWorkspaceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // Base64 encoded, compressed with deflate, json marshaled OpenAPI spec.
 // Stored as a slice of fixed-width chunks rather than one concatenated
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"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",
+	"a4+O473710bX+f8DAAD//w==",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

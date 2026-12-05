@@ -75,7 +75,7 @@ func (q *Queries) EndSession(ctx context.Context, idHash []byte) (EndSessionRow,
 }
 
 const getSession = `-- name: GetSession :one
-SELECT sessions.id_hash, sessions.user_id, sessions.realm_roles, sessions.refresh_token_enc, sessions.access_expires_at, sessions.expires_at, sessions.created_at, users.id, users.issuer, users.subject, users.email, users.display_name, users.status, users.created_at, users.updated_at
+SELECT sessions.id_hash, sessions.user_id, sessions.realm_roles, sessions.refresh_token_enc, sessions.access_expires_at, sessions.expires_at, sessions.created_at, users.id, users.issuer, users.subject, users.email, users.display_name, users.status, users.created_at, users.updated_at, users.sync_status, users.sync_attempts, users.next_sync_at, users.last_error
 FROM sessions JOIN users ON users.id = sessions.user_id
 WHERE sessions.id_hash = $1 AND sessions.expires_at > now()
 `
@@ -105,18 +105,53 @@ func (q *Queries) GetSession(ctx context.Context, idHash []byte) (GetSessionRow,
 		&i.User.Status,
 		&i.User.CreatedAt,
 		&i.User.UpdatedAt,
+		&i.User.SyncStatus,
+		&i.User.SyncAttempts,
+		&i.User.NextSyncAt,
+		&i.User.LastError,
 	)
 	return i, err
 }
 
-const lockSession = `-- name: LockSession :one
-SELECT id_hash, user_id, realm_roles, refresh_token_enc, access_expires_at, expires_at, created_at FROM sessions WHERE id_hash = $1 AND expires_at > now() FOR UPDATE
+const renewSession = `-- name: RenewSession :execrows
+UPDATE sessions
+SET realm_roles = $2, refresh_token_enc = $3, access_expires_at = $4, expires_at = $5
+WHERE id_hash = $1 AND refresh_token_enc = $6
 `
 
-// Held while the session's access token is refreshed, so concurrent requests
-// of one session wait and then see the renewed row instead of refreshing again.
-func (q *Queries) LockSession(ctx context.Context, idHash []byte) (Session, error) {
-	row := q.db.QueryRow(ctx, lockSession, idHash)
+type RenewSessionParams struct {
+	IDHash                  []byte
+	RealmRoles              []string
+	RefreshTokenEnc         []byte
+	AccessExpiresAt         time.Time
+	ExpiresAt               time.Time
+	PreviousRefreshTokenEnc []byte
+}
+
+// Only over the refresh token the renewal started from: when another API
+// replica renewed the session meanwhile, its row stays (no lock is held
+// while Keycloak answers).
+func (q *Queries) RenewSession(ctx context.Context, arg RenewSessionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, renewSession,
+		arg.IDHash,
+		arg.RealmRoles,
+		arg.RefreshTokenEnc,
+		arg.AccessExpiresAt,
+		arg.ExpiresAt,
+		arg.PreviousRefreshTokenEnc,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const sessionRow = `-- name: SessionRow :one
+SELECT id_hash, user_id, realm_roles, refresh_token_enc, access_expires_at, expires_at, created_at FROM sessions WHERE id_hash = $1 AND expires_at > now()
+`
+
+func (q *Queries) SessionRow(ctx context.Context, idHash []byte) (Session, error) {
+	row := q.db.QueryRow(ctx, sessionRow, idHash)
 	var i Session
 	err := row.Scan(
 		&i.IDHash,
@@ -128,29 +163,4 @@ func (q *Queries) LockSession(ctx context.Context, idHash []byte) (Session, erro
 		&i.CreatedAt,
 	)
 	return i, err
-}
-
-const renewSession = `-- name: RenewSession :exec
-UPDATE sessions
-SET realm_roles = $2, refresh_token_enc = $3, access_expires_at = $4, expires_at = $5
-WHERE id_hash = $1
-`
-
-type RenewSessionParams struct {
-	IDHash          []byte
-	RealmRoles      []string
-	RefreshTokenEnc []byte
-	AccessExpiresAt time.Time
-	ExpiresAt       time.Time
-}
-
-func (q *Queries) RenewSession(ctx context.Context, arg RenewSessionParams) error {
-	_, err := q.db.Exec(ctx, renewSession,
-		arg.IDHash,
-		arg.RealmRoles,
-		arg.RefreshTokenEnc,
-		arg.AccessExpiresAt,
-		arg.ExpiresAt,
-	)
-	return err
 }

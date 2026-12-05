@@ -1,3 +1,10 @@
+> **Đã báo upstream: projectcapsule/capsule#2318 (2026-11-23).**
+> - projectcapsule/capsule#2266 (merge 2026-11-05, chưa có bản phát hành sau v0.15.2) đã cho hai controller đọc object đích không qua cache và retry khi Conflict.
+> - Theo mã `main` (6f14b77, đọc chứ chưa chạy) còn lại một trường hợp: `createTarget` trả `already exists` khi hai bên cùng tạo, mà `retryableApplyConflict` chỉ bắt Conflict.
+> - Khi lên bản có sửa, đo lại race như `benchmark.md`, rồi bỏ khoảng 2 phút mà operator đang coi là Progressing.
+>
+> Bản nháp ban đầu giữ dưới đây.
+
 Title: GlobalTenantResource replication into a new Namespace fails with AlreadyExists when namespace-trigger and the GlobalTenantResource controller race
 
 Version: Capsule v0.15.2, Kubernetes 1.36.2.

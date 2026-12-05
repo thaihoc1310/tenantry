@@ -22,7 +22,7 @@ Tên và alias được giữ nguyên trong mọi sơ đồ; sơ đồ nào khô
 | `GS` | Group Sync Worker | Đồng bộ group/membership từ DB sang Keycloak, bảo trì group `tenantry:tenant-users` |
 | `K8S` | kube-apiserver | API server của Cluster chứa Workspace |
 | `CTRL` | Workspace Controller | controller-runtime trong Cluster, reconcile CR `tenantry.io` |
-| `CAP` | Capsule | Capsule Operator: Tenant (kèm quota chung), TenantResource, admission |
+| `CAP` | Capsule | Capsule Operator: Tenant (kèm quota chung), GlobalTenantResource, admission |
 | `CAL` | Calico | IPPool, IPAM, NetworkPolicy enforcement |
 | `PROXY` | Capsule Proxy | Endpoint `kube-a.tenantry.site`, filter cluster-scoped |
 | `HL` | Headlamp | Web console per Cluster, client OIDC `headlamp-cluster-a` |
@@ -526,9 +526,9 @@ sequenceDiagram
   end
   K8S->>CTRL: Watch event PlatformWorkspace generation=1
   CTRL->>CAP: Apply Tenant acme-solar: owners (group Owner + SA operator), additionalRoleBindings Developer/Viewer, nodeSelector pool (từ M8)
-  CTRL->>CAP: Tenant resourceQuotas scope Tenant 2 CPU / 4Gi, limits 4 CPU / 8Gi, 20 pods
+  CTRL->>CAP: Tenant rules quota (GlobalResourceQuota) 2 CPU / 4Gi, limits 4 CPU / 8Gi, 20 pods
   CTRL->>CAL: Apply IPPool acme-solar cidr 10.240.12.0/24 (từ M9)
-  CTRL->>CAP: Apply TenantResource NetworkPolicy baseline (từ M9)
+  CTRL->>CAP: Apply GlobalTenantResource NetworkPolicy baseline (từ M9)
   CTRL->>K8S: Create Namespace acme-solar-frontend theo spec.namespaces
   CTRL->>K8S: Update status phase=Ready, conditions True
   K8S->>PW: Watch status PlatformWorkspace
@@ -658,7 +658,7 @@ sequenceDiagram
   API->>DB: COUNT workspace_namespaces chưa Deleted + 1 ≤ namespace_quota của Solar?
   alt Vượt namespace quota của Workspace
     API->>DB: ROLLBACK
-    API-->>SPA: 409 NAMESPACE_QUOTA_EXCEEDED
+    API-->>SPA: 409 CONFLICT (details.limit = namespaceQuota)
   end
   API->>DB: INSERT workspace_namespaces acme-solar-frontend source=portal state=Desired
   API->>DB: INSERT operations namespace.create, outbox workspace.apply, audit namespace.create
@@ -687,7 +687,7 @@ sequenceDiagram
 - Bước 12 và 17: `workspace_namespaces.name` giữ tên đầy đủ, `spec.namespaces` giữ hậu tố (`02-data-model.md`).
 - Bước 19: ServiceAccount của operator là Capsule user và owner của mọi Tenant, nên Namespace đi đúng đường owner của Capsule (prefix, quota Tenant); cấu hình Capsule `users` và kiểm lại trên Capsule 0.15.x ở M6 (`IMPLEMENTATION-PLAN.md` M6).
 - Bước 22: annotation IPPool do Capsule gắn từ `Tenant.namespaceOptions.additionalMetadata` mà controller render, không phải controller patch Namespace; tenant bị Capsule cấm sửa annotation này [7.3]. Namespace mới dùng chung quota của Workspace, không nhận phần riêng ([5.4]).
-- NFR: Namespace create p95 dưới 15 giây [23]; mã `NAMESPACE_QUOTA_EXCEEDED` thêm vào enum `ErrorCode` khi làm endpoint.
+- NFR: Namespace create p95 dưới 15 giây [23]; vượt `namespaceQuota` trả `409 CONFLICT` với `details.limit = namespaceQuota` (không có mã riêng).
 
 ### 7b. Namespace tạo bằng kubectl hiện lên portal qua status sync
 
@@ -734,7 +734,7 @@ sequenceDiagram
 - Bước 7: không có Secret TLS nào được replicate vào Namespace của tenant; cert wildcard chỉ nằm ở namespace của platform (`05-network-and-scheduling.md` mục 7).
 - Xóa Namespace `source=kubectl` từ portal: API thêm tên đầy đủ vào `spec.namespacesToDelete`, controller xóa rồi dọn; Namespace có PVC yêu cầu gõ tên [4.5].
 - Bước 10: Capsule gắn annotation IPPool từ metadata của Tenant (từ M9); controller tự gắn nếu thấy Namespace của Tenant thiếu annotation (Namespace tạo bằng kubectl khi Capsule chưa kịp), test ở M9.
-- Nếu Namespace bị xóa bằng kubectl, controller gỡ khỏi `status.namespaces`; với `source=portal`, API bỏ tên khỏi `spec.namespaces` và cảnh báo, controller **không** tạo lại (`04-state-machines.md` mục 9.2).
+- Nếu Namespace bị xóa bằng kubectl: `source=kubectl` thì controller gỡ khỏi `status.namespaces` và row thành `Deleted`; `source=portal` thì Namespace vẫn trong `spec.namespaces` nên controller tạo lại ngay (rỗng), muốn bỏ hẳn phải xóa từ portal (`04-state-machines.md` mục 9.2).
 
 ---
 
@@ -1106,8 +1106,8 @@ sequenceDiagram
       CTRL->>K8S: Gỡ finalizer của object kẹt
     end
   end
-  CTRL->>CAP: DELETE TenantResource, Tenant acme-water, đợi biến mất
-  CTRL->>CAL: Đợi không còn WorkloadEndpoint và IP trong CIDR, DELETE IPPool, đợi IPAMBlock hết (từ M9)
+  CTRL->>CAP: DELETE GlobalTenantResource, Tenant acme-water, đợi biến mất
+  CTRL->>CAL: Đợi không còn địa chỉ đang cấp trong IPAMBlock của CIDR, DELETE IPPool, đợi IPAMBlock hết (từ M9)
   CTRL->>K8S: Gỡ label workspaces.tenantry.io/ws-01jxyz trên worker-a-05
   Note over CTRL,K8S: Giữ dedicated-org label/taint và label của Green
   CTRL->>K8S: Gỡ finalizer CR, CR biến mất
@@ -1126,7 +1126,7 @@ sequenceDiagram
 - Bước 10 và 35–36: reservation và CIDR sang `Releasing` ngay khi nhận lệnh và vẫn tính vào capacity; chỉ `Released`/`Quarantined` trong transaction của worker khi CR đã biến mất (`04-state-machines.md` mục 3, 4). ClusterGrant không có row reservation: Workspace `Deleted` ra khỏi `SUM` của grant ở bước 37 (`02-data-model.md` mục 4). Green vẫn chạy, org label/taint không đổi [6.3][6.4].
 - Bước 11: tập binding thay đổi nên Group Sync tính lại `tenantry:tenant-users` cho member của các group được bind.
 - Bước 20–29: `Blocked` là condition `Deleting=False` reason `BlockedByFinalizer` trên CR, worker map thành Operation `Blocked`. OrgOwner/OrgAdmin retry (`Blocked → Running`, controller báo lại nếu vẫn kẹt); `:force` chỉ dành cho Platform Admin và được audit [16.5]. Force đi bằng annotation, không bằng `spec`, để không sinh generation mới.
-- Bước 17–33: thứ tự bắt buộc (`IMPLEMENTATION-PLAN.md` mục 4.3): gỡ quyền tenant → bỏ `cordoned` (cordon của Capsule chặn cả lệnh ghi của operator; kiểm lại trên 0.15.x ở M6) → xóa Namespace và đợi → xóa Tenant và đợi → Calico sạch rồi xóa IPPool → gỡ membership label → gỡ finalizer. Không release CIDR khi còn WorkloadEndpoint [7.4][7.5]. CR là cluster-scoped; ownerReference chỉ là lưới an toàn.
+- Bước 17–33: thứ tự bắt buộc (`IMPLEMENTATION-PLAN.md` mục 4.3): gỡ quyền tenant → bỏ `cordoned` (cordon của Capsule chặn cả lệnh ghi của operator; kiểm lại trên 0.15.x ở M6) → xóa Namespace và đợi → xóa Tenant và đợi → Calico sạch rồi xóa IPPool → gỡ membership label → gỡ finalizer. Không release CIDR khi Calico còn cấp địa chỉ trong CIDR; `:force` không bỏ qua bước này [7.4][7.5]. CR là cluster-scoped; ownerReference chỉ là lưới an toàn.
 - Bước 36: CIDR qua `Quarantined` rồi mới `Released`; trong lúc đó `k8s_name` cũng chưa dùng lại được [17.4]. Độ dài quarantine cấu hình được (`04-state-machines.md` mục 4). Workspace tạo trước M9 không có CIDR nên không qua quarantine, `k8s_name` dùng lại ngay khi `Deleted`. Row `workspaces` bị xóa hẳn khi CIDR `Released`; lịch sử nằm ở audit (`02-data-model.md`).
 - Worker chết giữa bước 35–37: transaction DB atomic; khi restart, worker thấy CR đã biến mất và Workspace còn `Deleting` → chạy lại bước 35–37 (xem mục 13b).
 

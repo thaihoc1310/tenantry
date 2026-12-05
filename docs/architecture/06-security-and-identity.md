@@ -145,15 +145,16 @@ sequenceDiagram
   else access_expires_at còn hạn
     API-->>B: xử lý request với user + realm_roles trong row
   else access token đã hết hạn
-    API->>DB: SELECT ... FOR UPDATE row phiên
-    API->>KC: grant refresh_token (client portal + secret)
+    API->>DB: đọc row phiên rồi trả connection (không khóa)
+    Note over API: singleflight: mỗi phiên chỉ một lần refresh trong process
+    API->>KC: grant refresh_token (client portal + secret), không giữ connection DB
     alt Keycloak từ chối (invalid_grant)
-      API->>DB: DELETE row
+      API->>DB: đọc lại row: replica khác vừa renew thì dùng row đó, không thì DELETE row
       API-->>B: 401 UNAUTHENTICATED → SPA chuyển /auth/login
     else Keycloak không trả lời
       API-->>B: 500 INTERNAL, giữ row, request sau thử refresh lại
     else Thành công
-      API->>DB: UPDATE realm_roles, refresh token, access_expires_at, expires_at
+      API->>DB: UPDATE … WHERE refresh_token_enc = <cũ> (optimistic; replica khác đã renew thì giữ row của nó)
       API-->>B: xử lý request
     end
   end
@@ -165,7 +166,7 @@ sequenceDiagram
 - **Xác minh email**: realm bật `verifyEmail`, nên user tự đăng ký phải bấm link trong thư thì token mới có `email_verified=true`. Thiếu bước này, ai cũng đăng ký được bằng email của người khác và nhận lời mời thay họ (`03-flows.md` mục 3). Với Keycloak 26.8 và `verifyEmail` bật, form đăng ký chỉ hỏi email và tên, không hỏi mật khẩu: user đặt mật khẩu sau khi bấm link xác minh, nên người không giữ hộp thư đó không giữ chỗ được account. Giữ nguyên hành vi mặc định này. Ở cụm MVP, Keycloak gửi thư vào Mailpit, một hộp thư giả chạy trong namespace `keycloak`: thư không ra ngoài, chỉ người có quyền `port-forward` đọc được. Mailpit không có Ingress, vì nó giữ cả link xác minh và link đặt lại mật khẩu của mọi user. Hệ quả: người ngoài chưa tự đăng ký được nếu không có người vận hành lấy link giúp. Đổi sang SMTP thật chỉ là sửa cấu hình SMTP của realm, không đổi code.
 - **Cookie phiên** là 32 byte ngẫu nhiên. DB chỉ lưu `sha256` của nó, nên đọc được bảng `sessions` cũng không dựng lại được cookie.
 - **Token trong DB**: chỉ refresh token, mã hóa AES-256-GCM bằng khóa nằm trong Secret. Access token và ID token không được lưu — API chỉ cần claim `realm_access.roles` (chép vào `realm_roles`) và thời điểm hết hạn.
-- **Refresh lười**: chỉ refresh khi có request tới và access token đã hết hạn; khóa row phiên trong lúc refresh để hai request đồng thời không cùng gọi Keycloak. Keycloak từ chối refresh token (`invalid_grant`) thì phiên chết; Keycloak không trả lời thì request đó nhận 500, phiên giữ nguyên và request sau thử lại — không dùng tiếp role cũ, để lời hứa "gỡ `platform-admin` có hiệu lực trong 5 phút" vẫn đúng.
+- **Refresh lười**: chỉ refresh khi có request tới và access token đã hết hạn; trong một process, singleflight cho mỗi phiên đảm bảo chỉ một lần gọi Keycloak; không giữ connection DB hay lock trong lúc chờ Keycloak (bản cũ giữ `SELECT … FOR UPDATE` và đã làm cạn pool, IMPLEMENTATION-PLAN M12); ghi kết quả bằng `UPDATE` có điều kiện trên refresh token cũ. Keycloak từ chối refresh token (`invalid_grant`) thì phiên chết; Keycloak không trả lời thì request đó nhận 500, phiên giữ nguyên và request sau thử lại — không dùng tiếp role cũ, để lời hứa "gỡ `platform-admin` có hiệu lực trong 5 phút" vẫn đúng.
 - **Role `platform-admin`** đọc lại ở mỗi lần refresh, nên gỡ role có hiệu lực trên portal sau tối đa 5 phút.
 - **Quyền trong Organization không nằm trong phiên**: mỗi request đọc `organization_members`, nên remove member hay đổi role có hiệu lực ngay ở request kế tiếp.
 - **Logout** (`POST /auth/logout`): xóa row, xóa cookie, rồi gọi endpoint logout của Keycloak bằng refresh token. SSO session kết thúc, nên Headlamp và kubelogin của user cũng phải đăng nhập lại — "đăng xuất" nghĩa là ra khỏi mọi nơi.
@@ -270,8 +271,8 @@ Cam kết ghi vào UI và audit: *"Quyền Kubernetes bị thu hồi chậm nh�
 | Credential | Chủ | Quyền | Lưu ở | Rotate |
 |---|---|---|---|---|
 | SA `tenantry-worker-provisioning` | Provisioning Worker | `platformworkspaces`, `platformnodegrants`, `platformsharedpools` (`tenantry.io`): `get/list/watch/create/patch/delete`; `platformnodeinventories`: `get/list/watch` (object duy nhất do chart operator tạo). Không ghi `*/status`, không quyền nào khác | in-cluster SA (MVP); Phase 2 thay bằng Cluster Agent | tự động theo SA token projection |
-| SA `tenantry-operator` | Workspace Controller | Bốn CRD `tenantry.io`: đọc, finalizer, ghi `*/status`. Capsule `tenants`, `tenantresources`; Capsule Proxy `proxysettings`; Calico `ippools` (ghi), `workloadendpoints`, `ipamblocks` (đọc); `namespaces`, `ingresses` (ghi); `pods` (đọc: node sạch, Pod còn trên node); `nodes` (đọc, patch label/taint); `events`. Không có `certificates`. Thuộc Capsule `users` qua group `system:serviceaccounts:<namespace của operator>` và được render làm owner của mọi Tenant, để tạo Namespace qua webhook Capsule | in-cluster SA | theo SA |
-| Keycloak client `tenantry-sync` (từ M4) | Group Sync Worker | service account với role `manage-users`, `query-groups` của `realm-management` (scope mapping đúng hai role đó, client scope `kc-admin-api`, mục 2); không `manage-realm`. `manage-users` đặt lại được mật khẩu và gán realm role (kể cả `platform-admin`) cho bất kỳ user nào, nên secret này **mạnh ngang Platform Admin** | Sinh bằng script, giữ ở Secret `keycloak-realm`; worker nhận bản sao trong Secret `tenantry-keycloak-sync` mà chỉ Deployment `tenantry-worker-groupsync` mount (`make chart-lint` fail nếu Deployment khác mount) | thủ công, ghi runbook |
+| SA `tenantry-operator` | Workspace Controller | Bốn CRD `tenantry.io`: đọc, finalizer, ghi `*/status`. Capsule `tenants`, `globaltenantresources` (ghi), `globalresourcequotas` (đọc, cho `status.usage`); Capsule Proxy `proxysettings`; Calico `ippools` (ghi) ở `projectcalico.org/v3`; `services` (đọc, cho Route); `serviceaccounts/token` (create, chỉ `resourceNames` `tenantry-proxy-probe`, Role trong namespace `tenantry-operator`); `tokenreviews`, `subjectaccessreviews` (create, cho endpoint metrics HTTPS), `ipamblocks` (đọc) ở `crd.projectcalico.org/v1` vì v3 không có resource này; `namespaces`, `ingresses` (ghi); `pods` (đọc: node sạch, Pod còn trên node); `nodes` (đọc, patch label/taint); `events`. Không có `certificates`. Chạy trong namespace riêng `tenantry-operator`: Capsule `users` nhận cả group `system:serviceaccounts:tenantry-operator`, nên chỉ operator có quyền trong namespace này: SA probe `tenantry-proxy-probe` và SA `default` do Kubernetes tạo có 0 quyền, chart không tạo SA nào khác (`make operator-chart-lint` khẳng định) (đặt ở `tenantry-system` thì SA của API và worker cũng thành Capsule user). Được render làm owner của mọi Tenant, để tạo Namespace qua webhook Capsule | in-cluster SA | theo SA |
+| Keycloak client `tenantry-sync` (từ M4) | Group Sync Worker | service account với role `query-users`, `query-groups` của `realm-management` (scope mapping đúng hai role đó, client scope `kc-admin-api`, mục 2), phần còn lại qua fine-grained admin permissions v2 (M12, `deploy/cluster/keycloak-fgap.py`): Groups (mọi group) `view`, `manage`, `manage-membership`; Users (mọi user) `view`, `manage`, `manage-group-membership`; DENY trên group đánh dấu `tenantry:platform-admins` (mọi platform-admin nằm trong đó) cho `view`, `manage` và mọi scope member. Không `map-roles`, không `impersonate`, không `manage-realm`/`manage-clients`. Giới hạn còn lại: `manage` trên user thường đặt lại được mật khẩu và đổi email, nên lộ secret này là chiếm được tài khoản user thường (không thu hẹp hơn được: resource server `admin-permissions` quyết định UNANIMOUS, một permission không cấp trên tài nguyên "mọi user" chặn mọi scope Users, đã thử trên Keycloak 26.8.2); không chiếm được Platform Admin, không gán role, không đụng client hay realm. Kiểm chứng: live test 13 ca DENIED trả 403, 3 ca ALLOWED theo thiết kế trả 204. Mọi group phải không có role mapping, và mọi platform-admin phải nằm trong group đánh dấu (`keycloak-fgap.py check`, chạy trong `cluster-verify`) | Sinh bằng script, giữ ở Secret `keycloak-realm`; worker nhận bản sao trong Secret `tenantry-keycloak-sync` mà chỉ Deployment `tenantry-worker-groupsync` mount (`make chart-lint` fail nếu Deployment khác mount) | thủ công, ghi runbook |
 | Client secret `portal`, `headlamp-cluster-a` | API, Headlamp | OIDC | Secret `keycloak-realm` (ns `keycloak`, dùng khi nạp realm); API và Headlamp giữ bản sao trong namespace của mình | thủ công; realm chỉ nạp một lần nên đổi phải đổi cả trong Keycloak |
 | Client secret `cluster-verify` | `make cluster-verify` | token aud `kubernetes`; kube-apiserver nhận thành user `oidc:<sub>` không có RoleBinding nào | Secret `keycloak-realm`, cùng Secret với hai client secret trên và mật khẩu user demo, user `admin` của realm `tenantry` | thủ công |
 | Admin realm `master` (bootstrap admin) | người vận hành | toàn quyền Keycloak: sửa realm, mapper, client, đúc token cho mọi user | Secret `keycloak-admin` (ns `keycloak`); chỉ dùng qua `port-forward` (mục 1) | thủ công |
@@ -283,9 +284,9 @@ Cam kết ghi vào UI và audit: *"Quyền Kubernetes bị thu hồi chậm nh�
 
 Hai worker là hai Deployment để một tiến trình không cầm đồng thời quyền apply CR và quyền quản trị user Keycloak (IMPLEMENTATION-PLAN mục 5.3). Việc tách chỉ hạn chế credential bị lộ trực tiếp: qua role PostgreSQL dùng chung, chiếm được một tiến trình vẫn điều khiển được cả hai worker (mục 1).
 
-`tenantry-sync` được thu hẹp ở M12 (hardening) bằng fine-grained admin permissions v2 của Keycloak 26: chỉ quản lý membership của group `org_*` và `tenantry:tenant-users`, enable/disable user.
+`tenantry-sync` đã thu hẹp ở M12 bằng fine-grained admin permissions v2 (bảng trên). Giảm thiểu phần còn lại: chỉ Deployment group sync giữ secret (`make chart-lint` khẳng định), đổi secret định kỳ; `keycloak-fgap.py rollback` trả lại `manage-users` khi cần quay lui.
 
-Operator cần quyền patch Node — quyền rộng nhất trong hệ thống — và RBAC không lọc được theo key label. ValidatingAdmissionPolicy (M8) chỉ cho SA `tenantry-operator` đổi label/taint có key `tenantry.io/*` hoặc `workspaces.tenantry.io/*` trên Node; phần còn lại (operator chỉ đụng hai tiền tố đó) được giữ bằng test của operator.
+Operator cần quyền patch Node — quyền rộng nhất trong hệ thống — và RBAC không lọc được theo key label. ValidatingAdmissionPolicy (M8) chỉ cho SA `tenantry-operator` và các group trong value `nodeLabelAdmins` của chart đổi label/taint có key `tenantry.io/*` hoặc `workspaces.tenantry.io/*` trên Node. Mặc định danh sách rỗng (chỉ operator); values của lab thêm `kubeadm:cluster-admins` để `10-nodes.sh` gắn được label/taint `system` cho node mới — group này vốn đã toàn quyền cụm, tự gỡ được VAP, nên cho nó qua không làm yếu đi gì. Tenant (`oidc:`) và mọi ServiceAccount khác vẫn bị chặn; phần còn lại (operator chỉ đụng hai tiền tố đó) được giữ bằng test của operator.
 
 Không có credential nào của user được lưu ở dạng dùng lại được: kubeconfig không chứa token; portal không lưu password; refresh token trong DB đã mã hóa; `idempotency_keys` không giữ link mời (`02-data-model.md` mục 2); audit không lưu token.
 
@@ -319,7 +320,7 @@ Không có credential nào của user được lưu ở dạng dùng lại đư�
 | kubectl: tạo/sửa/xóa Ingress, Certificate | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | kubectl: đọc Secret (trực tiếp hoặc mount vào Pod) | — | * | * | ✅ | ✅ (qua Pod) | ❌ | ❌ |
 | kubectl: xem log | — | * | * | ✅ | ✅ | ✅ | ❌ |
-| kubectl: exec | — | * | * | ✅ | theo policy | ❌ | ❌ |
+| kubectl: exec | — | * | * | ✅ | ✅ | ❌ | ❌ |
 | kubectl: sửa label/annotation isolation, nodeSelector | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Xem operation | ✅ mọi org và operation cấp Cluster | ✅ mọi operation của Org | ✅ mọi operation của Org | ✅ | ✅ | ✅ | — |
 | Retry operation | ✅ mọi org | ✅ | ✅ | — | — | — | — |
@@ -336,3 +337,4 @@ Platform Admin làm việc với Organization qua `/api/v1/admin/*` (ví dụ `G
 
 - Hàng "Tải kubeconfig": Owner không có group binding tải được kubeconfig nhưng dùng sẽ bị 403 — hiện kèm cảnh báo, vì kubeconfig là per-user và họ có thể tự thêm mình vào group ngay sau đó.
 - Developer có `exec` và xem log (MVP không có policy profile [10.3]). Secret thì đã rõ: bỏ `get secrets` khỏi ClusterRole Developer chỉ chặn đọc trực tiếp, còn ai tạo được Pod trong Namespace thì mount được mọi Secret của Namespace đó vào Pod, nên Developer coi như đọc được Secret. Chỉ Viewer không chạm được Secret.
+- ClusterRole `tenantry:tenant-developer` (chart `tenantry-operator`, `files/tenant-roles.yaml`): ghi workload, Service, ConfigMap, PVC; tạo/sửa/xóa Secret nhưng không `get`/`list` Secret; Ingress và NetworkPolicy chỉ đọc; không RoleBinding, không quota. `tenantry:tenant-viewer`: chỉ đọc, có log, không Secret, không exec. Có test SubjectAccessReview trong envtest và ma trận `can-i` trong `cluster-verify`.

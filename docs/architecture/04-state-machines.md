@@ -52,7 +52,7 @@ stateDiagram-v2
   Provisioning --> Failed : Condition False quá ngưỡng
   Failed --> Provisioning : retry Operation
   Ready --> Degraded : drift (node Overcommitted, Condition False)
-  Updating --> Degraded : reconcile lỗi sau khi apply
+  Updating --> Degraded : Operation Failed (phase Failed của CR hoặc quá timeout)
   Degraded --> Updating : user sửa (resize, đổi binding) hoặc retry
   Degraded --> Ready : drift được xử lý, Condition về True
 ```
@@ -71,7 +71,7 @@ stateDiagram-v2
 | `Provisioning` | Condition False quá ngưỡng thời gian/retry của Operation | `Failed` | Operation `Failed` kèm Condition/component lỗi; **giữ** row Workspace (phần giữ trên grant), NodeReservation và NetworkAllocation (mục 3.2) |
 | `Ready` | Thay đổi sinh generation CR mới: `PATCH /workspaces/{id}` (display name, resources, `namespaceQuota`), `PUT`/`DELETE` binding, thêm/xóa Namespace hoặc Route. Resize chạy lại validation và lock trong cùng transaction | `Updating` | Operation mới `Pending`; cột tài nguyên của Workspace đổi ngay; NodeReservation tăng thì nâng amount ngay, giảm thì giữ amount cũ (mục 3.1) |
 | `Updating` | Worker thấy `observedGeneration == generation` và Condition True | `Ready` | Operation `Succeeded`; nếu là giảm Dedicated, worker hạ amount NodeReservation trong cùng transaction |
-| `Updating` | Reconcile lỗi sau khi apply (ví dụ quota chung không giảm được vì usage) | `Degraded` | Operation `Failed`; Condition chỉ rõ component; NodeReservation giữ amount cũ |
+| `Updating` | Operation `Failed`: CR báo phase `Failed` (lỗi không tự hết, ví dụ quota chung không giảm được vì usage) hoặc Condition False quá `TENANTRY_OPERATION_TIMEOUT` (10 phút) | `Degraded` | Operation `Failed` (`RECONCILE_FAILED` hoặc `RECONCILE_TIMEOUT`); Condition chỉ rõ component; NodeReservation giữ amount cũ. Phase `Degraded` của CR trong lúc `Provisioning`/`Updating` **không** kết thúc Operation: Workspace giữ state, Operation giữ `Running` và hiển thị message của Condition đang False, vì Capsule có lỗi replicate tạm thời tự hết sau vài giây (đo ở M12). `Degraded` do drift khi đang `Ready` giữ nguyên như dòng dưới |
 | `Ready` / `Degraded` | `POST /workspaces/{id}:cordon` bởi OrgOwner/OrgAdmin; Operation `workspace.cordon` `Succeeded` | `Cordoned` | CR `spec.cordoned: true` → `Tenant.spec.cordoned`; mutation của tenant bị Capsule chặn, workload vẫn chạy. Trong lúc Operation chạy Workspace giữ state cũ |
 | `Cordoned` | `POST /workspaces/{id}:uncordon` bởi OrgOwner/OrgAdmin; Operation `workspace.uncordon` `Succeeded` | `Ready` | Ngược lại; Condition False thì đi tiếp sang `Degraded` |
 | `Ready` / `Cordoned` / `Degraded` / `Failed` | `DELETE` kèm confirm gõ lại slug Workspace (`water`); portal đã hiển thị số Namespace/PVC sẽ mất | `Deleting` | Operation `workspace.delete` `Pending`; NodeReservation `Pending`/`Active` → `Releasing`; NetworkAllocation `Allocated → Releasing` (từ M9). Thu quyền tenant và dọn Cluster là việc của finalizer (mục 10) |
@@ -92,11 +92,11 @@ stateDiagram-v2
 | `CapsuleTenantReady` | Workspace Controller | M6 | Tenant `acme-solar` tồn tại; `namespaceOptions`, `storageClasses.allowed` và rules registry/QoS/Service (gồm cấm `NodePort`/`LoadBalancer`/`ExternalName`) render đúng generation |
 | `IdentityBindingsReady` | Workspace Controller | M6 | Owner/Developer/Viewer binding render xong; group subject đã tồn tại trong Keycloak (`Synced`) |
 | `ResourcesReserved` | Platform API | M7 | Phần giữ trên ClusterGrant đã commit |
-| `PolicyReady` | Workspace Controller | M7 | Quota chung `Tenant.spec.resourceQuotas` scope `Tenant` ([5.4]), LimitRange, Pod Security label đã áp |
+| `PolicyReady` | Workspace Controller | M7 | Quota chung `Tenant.spec.rules[].quota[]` → `GlobalResourceQuota` ([5.4]), LimitRange, Pod Security label đã áp |
 | `ComputeReady` | Workspace Controller | M8 | Shared: Tenant nodeSelector trỏ đúng pool. Dedicated: node có org label/taint và membership label của Workspace |
 | `DedicatedNodeCapacityReserved` | Platform API | M8 | Chỉ Dedicated: NodeReservation đã commit, node còn `Ready` |
 | `NetworkReady` | Workspace Controller | M9 | Calico IPPool tồn tại đúng CIDR, Namespace annotation được inject, baseline NetworkPolicy replicate |
-| `ProxyAccessReady` | Workspace Controller | M11 | RoleBinding có label reflection để Capsule Proxy lọc đúng; endpoint Proxy trả 200 cho synthetic check |
+| `ProxyAccessReady` | Workspace Controller | M11 | `ProxySetting` `tenantry` có trong Tenant; probe qua Proxy thấy đủ Namespace của Workspace và không thấy Namespace ngoài Tenantry (IMPLEMENTATION-PLAN §4.1 hàng 8); reason `ProxyNotFiltering`, `ProxyUnreachable`, `NoNamespace` |
 
 Cách tính: `Ready` ⇔ mọi Condition áp dụng đều `True` **và** `status.observedGeneration == metadata.generation`. Condition của sub-reconciler chưa xây (cột "Từ") thì không được set và không bắt buộc. `DedicatedNodeCapacityReserved` không áp dụng cho Shared. Synthetic verification trong Cluster thêm vào ở M11 cùng `ProxyAccessReady`.
 
@@ -111,6 +111,8 @@ Cách tính: `Ready` ⇔ mọi Condition áp dụng đều `True` **và** `statu
 ### 1.4 `PlatformWorkspace.status.phase`
 
 `status.phase` ∈ `Provisioning` | `Ready` | `Updating` | `Degraded` | `Failed` | `Deleting`; controller suy ra từ Condition (IMPLEMENTATION-PLAN mục 4.1). Không có phase `Blocked`: delete kẹt là Condition `Deleting=False` reason `BlockedByFinalizer`, worker map thành Operation `Blocked`. Worker chỉ tin status có `observedGeneration == generation`.
+
+`status.scheduling` (Pod của tenant không xếp được, ADR-0017) **không** tham gia vào phase hay Condition: Workspace có Pod `Unschedulable` vẫn `Ready`, vì nền tảng đã làm xong phần của mình, chỉ workload đang chờ chỗ trên node. Worker chép nó cùng lượt với phần status còn lại (cùng quy tắc `observedGeneration`) vào `workspaces.unschedulable_*` và `workspace_namespaces.unschedulable_pods`; portal hiện cảnh báo riêng, không đổi badge state.
 
 **Điểm cần review**
 
@@ -143,13 +145,13 @@ stateDiagram-v2
 |---|---|---|---|
 | `[*]` | Transaction của API commit thành công | `Pending` | Row `operations` (resource, type, correlation ID), row `outbox_events` (`target_cluster_id`, payload version, attempts=0) |
 | `Pending` | Provisioning Worker lấy outbox event (`FOR UPDATE SKIP LOCKED`), apply CR server-side vào đúng `target_cluster_id` thành công | `Running` | `outbox_events.processed_at`; Operation có nhiều event thì chuyển ở event đầu tiên giao được |
-| `Pending` | Giao một event thất bại 10 lần liên tiếp | `Failed` | `error_code = APPLY_FAILED`; worker **vẫn** tiếp tục giao ở backoff tối đa, giao được thì Operation về `Running`. Event của Cluster `Unavailable` không được giao và `attempts` không tăng, nên Operation giữ `Pending` (mục 6) |
+| `Pending` | Giao một event thất bại 10 lần liên tiếp, hoặc apiserver trả 400/403/422 (thử lại vô ích, `Failed` ngay) | `Failed` | `error_code = APPLY_FAILED`; worker **vẫn** tiếp tục giao ở backoff tối đa, giao được thì Operation về `Running`. Event của Cluster `Unavailable` không được giao và `attempts` không tăng, nên Operation giữ `Pending` (mục 6) |
 | `Running` | Worker poll `status`: `phase` đích đạt, `observedGeneration` khớp, không Condition False | `Succeeded` | Cập nhật observed state Workspace/Namespace record trong DB; Workspace đổi state tương ứng (mục 1) |
 | `Running` | Condition False kéo dài quá ngưỡng (cấu hình được, mặc định 10 phút) hoặc lỗi không-retry (CRD apply bị 403 vì credential scoped sai) | `Failed` | `error_code` ổn định + Condition/component lỗi; Workspace sang `Failed` (create) hoặc `Degraded` (update) |
 | `Running` (type `workspace.delete`) | Condition `Deleting=False` reason `BlockedByFinalizer`: Namespace ở `Terminating` quá ngưỡng vì finalizer/PVC/PV chưa release | `Blocked` | Message của Condition `Deleting` liệt kê object đang giữ, chép vào `workspaces.conditions`; portal hiển thị |
 | `Failed` | `POST /operations/{id}:retry` bởi OrgOwner/OrgAdmin của Organization sở hữu hoặc Platform Admin | `Pending` | Event chưa giao được đặt lại `attempts = 0` và giao ngay. Nếu lỗi do controller báo (mọi event đã giao), service ghi event apply mới với `spec.retryNonce` mới trong payload (generation mới), để controller reconcile lại và worker phân biệt được status sau retry. **Không** tạo reservation/CIDR mới |
 | `Blocked` | `POST /operations/{id}:retry` (cùng actor như trên) | `Running` | Controller thử lại bước delete; object còn kẹt thì báo `Blocked` lần nữa |
-| `Blocked` | `POST /operations/{id}:force` bởi Platform Admin | `Running` | Worker patch annotation `tenantry.io/force-delete=true`; controller xóa finalizer của object kẹt; audit event `force` bắt buộc |
+| `Blocked` | `POST /operations/{id}:force` bởi Platform Admin | `Running` | Worker patch annotation `tenantry.io/force-delete=true`; controller thôi chờ Namespace và Tenant kẹt (Tenant của Capsule chờ mọi Namespace), vẫn ra lệnh xóa chúng, ghi Event nêu thứ còn kẹt, rồi đi tiếp (bước IPPool vẫn chờ IPAM sạch); không gỡ finalizer của Pod hay PVC vì operator không có quyền; Pod kẹt do Platform Admin dọn bằng tay (IMPLEMENTATION-PLAN §4.3); audit event `force` bắt buộc |
 
 Ràng buộc: mỗi Workspace có tối đa một Operation ở `Pending`/`Running`/`Blocked`; request mới trả `WORKSPACE_NOT_READY` (mục 1.1). Operation `Failed` không tự sang `Succeeded`. Operation không thuộc Organization nào (`sharedpool.update`, `org_id` NULL) chỉ Platform Admin xem và retry.
 
@@ -230,7 +232,7 @@ stateDiagram-v2
 | `[*]` | IPAM trong transaction tạo Workspace: pool thuộc grant và đúng Cluster; prefix ∈ `allowedPrefixLengths` (mặc định `defaultPrefixLength`); không overlap `clusters.reserved_cidrs` (Pod CIDR mặc định, Service CIDR, Node CIDR) và allocation khác (mọi state trừ `Released`) trong Cluster; còn đủ địa chỉ | `Allocated` | Row `network_allocations` (workspace_id, cluster_id, pool_id, CIDR); exclusion constraint chống race; CR `spec.network.cidr` |
 | `Allocated` | Workspace Controller tạo IPPool `assignmentMode: Manual`, Namespace annotation | (giữ `Allocated`) | Condition `NetworkReady` True |
 | `Allocated` | Transaction DELETE Workspace (mục 1.1) | `Releasing` | CIDR vẫn bị coi là chiếm; không thể cấp lại |
-| `Releasing` | Worker thấy CR biến mất. Trước đó finalizer đã chờ không còn WorkloadEndpoint và không còn địa chỉ đang cấp trong CIDR, xóa IPPool qua `projectcalico.org/v3` và chờ IPAMBlock của nó biến mất (kiểm chứng trên lab) | `Quarantined` | Cùng transaction đưa Workspace sang `Deleted`; `quarantine_until = now + T`, T cấu hình được, mặc định 10 phút; audit |
+| `Releasing` | Worker thấy CR biến mất. Trước đó finalizer đã chờ không còn địa chỉ đang cấp trong các IPAMBlock thuộc CIDR, xóa IPPool qua `projectcalico.org/v3` và chờ IPAMBlock của nó biến mất (kiểm chứng trên lab) | `Quarantined` | Cùng transaction đưa Workspace sang `Deleted`; `quarantine_until = now + T`, T cấu hình được, mặc định 10 phút; audit |
 | `Quarantined` | Vòng `housekeeping` thấy `quarantine_until` đã qua | `Released` | CIDR và `k8s_name` của Workspace dùng lại được; row Workspace xử lý theo `02-data-model.md` mục 4 |
 
 Không có cạnh `Allocated → Released` trực tiếp: Workspace `Failed` sau commit vẫn giữ `Allocated` (mục 3.2). Rollback trước commit không tạo row nên không cần state. Workspace tạo trước M9 không có row nào ở đây (mục 1.2).
@@ -476,7 +478,7 @@ stateDiagram-v2
 | `Observed` | Worker sync `status` về DB | `Active` | Row `source=kubectl`; portal hiển thị badge nguồn; tính vào `namespaceQuota` |
 | `Active` | `DELETE /workspaces/{id}/namespaces/{name}` (tên đầy đủ); nếu có PVC bắt confirm gõ tên; áp dụng cho cả `source=kubectl` | `Deleting` | Bỏ hậu tố khỏi `spec.namespaces` (nếu có), thêm tên đầy đủ vào `spec.namespacesToDelete`; Route trong Namespace bị bỏ khỏi `spec.routes` cùng transaction; Operation `namespace.delete` |
 | `Deleting` | Controller xóa Namespace, dọn `spec.namespacesToDelete`, entry biến mất khỏi `status.namespaces` | `Deleted` | Operation `Succeeded`; kẹt finalizer quá ngưỡng → Operation `Failed` kèm object đang giữ, retry khi object tự hết (`Blocked` chỉ có ở `workspace.delete`, mục 2) |
-| `Active` | User `kubectl delete ns` | `Deleted` | Worker sync thấy biến mất; `source=portal` thì controller không tạo lại, API bỏ tên khỏi `spec.namespaces` và cảnh báo trên portal |
+| `Active` | User `kubectl delete ns` | `Deleted` (chỉ `source=kubectl`) | Worker sync thấy biến mất. `source=portal`: Namespace còn trong `spec.namespaces` nên controller tạo lại ngay (khai báo, như mọi drift khác), rỗng; muốn bỏ hẳn thì xóa từ portal |
 
 Developer/Viewer gọi endpoint ghi nhận `403 FORBIDDEN` (`03-flows.md` mục 7a).
 
@@ -547,8 +549,8 @@ flowchart TB
     D2["Worker xóa CR (Background propagation)<br/>Operation: Running"]
     D3["Finalizer: gỡ owners và RoleBinding (tenant mất quyền),<br/>gỡ cordoned khỏi Tenant"]
     D4["Xóa mọi Namespace (PVC theo Namespace),<br/>đợi biến mất"]
-    D5["Xóa TenantResource, Tenant<br/>và đợi biến mất"]
-    D6["IPPool: đợi hết WorkloadEndpoint và địa chỉ đang cấp,<br/>xóa qua projectcalico.org/v3, đợi IPAMBlock biến mất"]
+    D5["Xóa GlobalTenantResource, Tenant<br/>và đợi biến mất"]
+    D6["IPPool: đợi hết địa chỉ đang cấp trong IPAMBlock,<br/>xóa qua projectcalico.org/v3, đợi IPAMBlock biến mất"]
     D7["Đợi Pod rời dedicated node,<br/>gỡ membership label"]
     D8["Gỡ finalizer, CR biến mất"]
     D9["Worker, một transaction:<br/>NodeReservation: Released<br/>NetworkAllocation: Quarantined<br/>Workspace: Deleted (rời Σ của grant)<br/>Operation: Succeeded"]
@@ -599,6 +601,6 @@ stateDiagram-v2
 | `[*]` | `POST /admin/organizations`; guard: Owner là user đã login ít nhất một lần; Cluster của grant `Ready` | `Active` | Như cạnh approve dưới đây, trong một transaction |
 | `Pending` | `POST /admin/organizations/{id}:approve`; guard: Cluster của grant `Ready` (nếu không `409 CLUSTER_NOT_READY`) | `Active` | Một transaction: entitlement, ClusterGrant (điền sẵn từ onboarding policy), ba group mặc định `admins`/`developers`/`viewers`, Owner vào `admins` (Group Sync `Pending`); audit |
 | `Pending` | `POST /admin/organizations/{id}:reject` kèm lý do | `Rejected` | `review_note`; slug được nhả; người xin gửi được yêu cầu mới |
-| `Active` | `DELETE /organizations/{orgId}` bởi OrgOwner; guard: không còn row `workspaces` nào của Organization (Workspace `Deleted` vẫn giữ row tới khi CIDR hết quarantine, `02-data-model.md` mục 4) và không còn DedicatedNodeGrant (Admin thu hồi trước), sai thì `409 ORGANIZATION_NOT_EMPTY`; transaction khóa `organizations` rồi `organization_entitlements` `FOR UPDATE` (thứ tự 02 mục 4) để xếp hàng với tạo Workspace, mời member, tạo group | `Deleted` | Một transaction, không có state `Deleting`: status `Deleted`, xóa các ClusterGrant, hủy invitation và transfer đang chờ, tombstone mọi group và group member để gỡ khỏi Keycloak; audit. Organization `Deleted` trả 404 ở mọi endpoint |
+| `Active` | `DELETE /organizations/{orgId}` bởi OrgOwner; guard: không còn row `workspaces` nào của Organization (Workspace `Deleted` vẫn giữ row tới khi CIDR hết quarantine, `02-data-model.md` mục 4) và không còn DedicatedNodeGrant (Admin thu hồi trước), sai thì `409 ORGANIZATION_NOT_EMPTY`; transaction khóa `organizations` rồi `organization_entitlements` `FOR UPDATE` (thứ tự 02 mục 4) để xếp hàng với tạo Workspace, mời member, tạo group | `Deleted` | Một transaction, không có state `Deleting`: status `Deleted`, xóa các ClusterGrant, hủy invitation và transfer đang chờ, tombstone mọi group và group member để gỡ khỏi Keycloak; audit. Organization `Deleted` trả 404 ở mọi endpoint; slug được nhả, có thể xin lại (cùng slug là Organization mới, id mới) |
 
 Organization `Pending`/`Rejected` chỉ hiện với người xin. Mọi endpoint cần Organization đã duyệt (mời member, tạo group, tạo Workspace, đọc `/entitlement`, `/usage`) trả `409 ORG_NOT_ACTIVE` (thứ tự kiểm ở plan 9.2).

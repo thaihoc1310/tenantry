@@ -144,6 +144,31 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorResponse" }
         "429": { $ref: "#/components/responses/RateLimited" }
+    delete:
+      operationId: deleteOrganization
+      security: [{ session: [], csrf: [] }]
+      summary: Delete the organization (OrgOwner)
+      description: |
+        Only with no Workspace left (deleting one finishes when its cluster
+        is clean) and no dedicated node (a Platform Admin takes them back).
+        Its grants go, open invitations and transfers end, and its groups
+        leave Keycloak; it is 404 everywhere after (04-state-machines §11).
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: |
+            `ORG_NOT_ACTIVE`: a request not approved is not deleted this way.
+            `ORGANIZATION_NOT_EMPTY`: something is left. `details.workspaces`: Workspaces not deleted yet;
+            `details.dedicatedNodes`: nodes a Platform Admin must take back; `details.quarantinedWorkspaces`:
+            deleted Workspaces whose address block is still in quarantine, and `details.deletableAfter`
+            when the last of them ends (only waiting helps).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "429": { $ref: "#/components/responses/RateLimited" }
 
   /organizations/{orgId}/entitlement:
     parameters:
@@ -188,6 +213,163 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/OrgNotActive" }
+
+  /organizations/{orgId}/clusters:
+    parameters:
+      - $ref: "#/components/parameters/orgId"
+    get:
+      operationId: listOrgClusters
+      summary: The clusters the organization is granted, the default first (OrgOwner or OrgAdmin)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OrgClusterList" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: The organization is not Active (`ORG_NOT_ACTIVE`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /organizations/{orgId}/clusters/{clusterId}:
+    parameters:
+      - $ref: "#/components/parameters/orgId"
+      - $ref: "#/components/parameters/clusterId"
+    get:
+      operationId: getOrgCluster
+      summary: One cluster the organization is granted (OrgOwner or OrgAdmin)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OrgCluster" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: The organization is not Active (`ORG_NOT_ACTIVE`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /organizations/{orgId}/clusters/{clusterId}/compute-options:
+    parameters:
+      - $ref: "#/components/parameters/orgId"
+      - $ref: "#/components/parameters/clusterId"
+    get:
+      operationId: getComputeOptions
+      summary: Which compute modes the organization can use on a cluster, and why not (OrgOwner or OrgAdmin)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ComputeOptions" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: The organization is not Active (`ORG_NOT_ACTIVE`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /organizations/{orgId}/clusters/{clusterId}/shared-pools:
+    parameters:
+      - $ref: "#/components/parameters/orgId"
+      - $ref: "#/components/parameters/clusterId"
+    get:
+      operationId: listOrgSharedPools
+      summary: The shared pools of the organization's grant on a cluster, as a summary (OrgOwner or OrgAdmin)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OrgSharedPoolList" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: The organization is not Active (`ORG_NOT_ACTIVE`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /organizations/{orgId}/clusters/{clusterId}/dedicated-nodes:
+    parameters:
+      - $ref: "#/components/parameters/orgId"
+      - $ref: "#/components/parameters/clusterId"
+    get:
+      operationId: listOrgDedicatedNodes
+      summary: The nodes dedicated to the organization on a cluster, with their capacity (OrgOwner or OrgAdmin)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OrgDedicatedNodeList" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: The organization is not Active (`ORG_NOT_ACTIVE`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /organizations/{orgId}/clusters/{clusterId}/network-pools:
+    parameters:
+      - $ref: "#/components/parameters/orgId"
+      - $ref: "#/components/parameters/clusterId"
+    get:
+      operationId: listOrgNetworkPools
+      summary: The network pools of the organization's grant on a cluster (OrgOwner or OrgAdmin)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OrgNetworkPoolList" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: The organization is not Active (`ORG_NOT_ACTIVE`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /organizations/{orgId}/network-pools/{poolId}/availability:
+    parameters:
+      - $ref: "#/components/parameters/orgId"
+      - $ref: "#/components/parameters/poolId"
+    get:
+      operationId: getNetworkPoolAvailability
+      summary: What is left in a network pool of the organization's grants, and its own blocks (OrgOwner or OrgAdmin)
+      description: |
+        Free blocks are counted at each allowed prefix length; the blocks of
+        other organizations are never shown, only that they are taken
+        (architecture/04 §4).
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NetworkPoolAvailability" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: The organization is not Active (`ORG_NOT_ACTIVE`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
 
   /organizations/{orgId}/invitations:
     parameters:
@@ -619,6 +801,11 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: "`CONFLICT`: the group still has a role in a Workspace (`details.workspaceIds`); take the roles away first."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
         "429": { $ref: "#/components/responses/RateLimited" }
 
   /groups/{groupId}/members/{userId}:
@@ -652,6 +839,625 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /organizations/{orgId}/workspaces:
+    parameters:
+      - $ref: "#/components/parameters/orgId"
+    get:
+      operationId: listWorkspaces
+      summary: Workspaces of the organization, oldest first
+      description: |
+        The OrgOwner and OrgAdmins see every Workspace; an OrgMember only
+        those a group of theirs is bound to (architecture/06 §8). Not paged:
+        at most `maxWorkspacesTotal`. Deleted Workspaces are not listed.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkspaceList" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createWorkspace
+      security: [{ session: [], csrf: [] }]
+      summary: Create a Workspace (OrgOwner or OrgAdmin)
+      description: |
+        Answers 202 with the Workspace in Provisioning and the
+        `workspace.create` operation to follow (PRODUCT-PLAN §17.1). Checked
+        in this order: a non-member gets 404, an OrgMember 403, an
+        organization not approved 409 `ORG_NOT_ACTIVE`. Only Shared
+        Workspaces until Dedicated compute comes (M8).
+      parameters:
+        - $ref: "#/components/parameters/idempotencyKeyRequired"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorkspaceCreate" }
+      responses:
+        "202":
+          description: Accepted; the cluster side follows asynchronously
+          headers:
+            Location:
+              description: URL of the new Workspace
+              required: true
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkspaceAccepted" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: |
+            `ORG_NOT_ACTIVE`: the organization is not approved yet.
+            `SLUG_TAKEN`: another Workspace of the organization has this slug,
+            or one that nests with it at a `-` (`solar` and `solar-prod`);
+            `details.workspaceId` names it.
+            `CLUSTER_NOT_GRANTED`: the organization has no grant on `clusterId`.
+            `CLUSTER_NOT_READY`: the cluster is not Ready.
+            `LAST_OWNER_BINDING`: no binding gives a group the TenantOwner role.
+            `GROUP_SYNC_PENDING`: a bound group has not reached Keycloak yet
+            (`details.groupId`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "422": { $ref: "#/components/responses/IdempotencyKeyReused" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /organizations/{orgId}/workspaces:validate:
+    parameters:
+      - $ref: "#/components/parameters/orgId"
+    post:
+      operationId: validateWorkspace
+      security: [{ session: [], csrf: [] }]
+      summary: Check a Workspace before creating it (OrgOwner or OrgAdmin)
+      description: |
+        Runs the create to its end, with its locks and checks, then undoes
+        it: the same errors as `POST .../workspaces`, nothing written. The
+        wizard calls it when leaving each step (IMPLEMENTATION-PLAN §6.4).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorkspaceCreate" }
+      responses:
+        "200":
+          description: It would be created so
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkspaceValidation" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: The conflicts of `POST .../workspaces`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /organizations/{orgId}/audit-events:
+    parameters:
+      - $ref: "#/components/parameters/orgId"
+    get:
+      operationId: listAuditEvents
+      summary: The organization's audit trail, newest first (OrgOwner or OrgAdmin)
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+        - name: cursor
+          in: query
+          description: Opaque; pass `nextCursor` from the previous page.
+          schema: { type: string, maxLength: 20 }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuditEventList" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/OrgNotActive" }
+
+  /workspaces/{workspaceId}:
+    parameters:
+      - $ref: "#/components/parameters/workspaceId"
+    get:
+      operationId: getWorkspace
+      summary: Workspace detail
+      description: |
+        The OrgOwner and OrgAdmins, and members of a group bound to it. Anyone
+        else gets 404, a Platform Admin included (architecture/06 §8).
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Workspace" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: patchWorkspace
+      security: [{ session: [], csrf: [] }]
+      summary: Change a Workspace's display name, quota or namespaceQuota (OrgOwner or OrgAdmin)
+      description: |
+        `resources` replaces the whole quota. A larger quota takes its share
+        of the grant (`CLUSTER_GRANT_QUOTA_EXCEEDED`) and needs the cluster
+        Ready; a smaller one goes neither below what the Pods use nor below
+        the Namespaces the Workspace has (`WORKSPACE_QUOTA_BELOW_USAGE`).
+        Answers 200 when nothing changes, otherwise 202 with the
+        `workspace.update` operation (PRODUCT-PLAN §17.2).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorkspacePatch" }
+      responses:
+        "200":
+          description: Unchanged
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkspaceChange" }
+        "202":
+          description: Changed; the cluster follows
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkspaceChange" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: |
+            `WORKSPACE_NOT_READY`: not Ready or Degraded, or an operation on it is under way.
+            `CLUSTER_GRANT_QUOTA_EXCEEDED`: the larger quota does not fit in the grant (`details.resource`).
+            `WORKSPACE_QUOTA_BELOW_USAGE`: below what the Workspace uses (`details.field`, `details.used`).
+            `CLUSTER_NOT_READY`: resizing waits for the cluster.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+    delete:
+      operationId: deleteWorkspace
+      security: [{ session: [], csrf: [] }]
+      summary: Delete a Workspace with its Namespaces, workloads and volumes (OrgOwner, OrgAdmin or Platform Admin)
+      description: |
+        A Platform Admin may delete any Workspace, for an organization whose
+        owner cannot (gone, or a test fixture); the audit records the admin.
+        `confirmName` must be the Workspace's slug. From Ready, Cordoned,
+        Degraded or Failed, with no operation under way. The Workspace is
+        Deleting and keeps its share of the grant until the cluster is
+        clean, then it is gone (PRODUCT-PLAN §17.4). A delete stuck on a
+        finalizer is Blocked: retry, or a Platform Admin forces it.
+      parameters:
+        - name: confirmName
+          in: query
+          required: true
+          schema: { type: string, maxLength: 20 }
+      responses:
+        "202":
+          description: Accepted; follow the `workspace.delete` operation
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkspaceChange" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: "`WORKSPACE_NOT_READY`: an operation on it is under way, or it is being deleted already."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /workspaces/{workspaceId}:cordon:
+    parameters:
+      - $ref: "#/components/parameters/workspaceId"
+    post:
+      operationId: cordonWorkspace
+      security: [{ session: [], csrf: [] }]
+      summary: Freeze a Workspace (OrgOwner or OrgAdmin)
+      description: |
+        Tenants can change nothing in it; what runs keeps running
+        (PRODUCT-PLAN §17.3). From Ready or Degraded; the Workspace is
+        Cordoned once the `workspace.cordon` operation succeeds.
+      responses:
+        "200":
+          description: Already so
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkspaceChange" }
+        "202":
+          description: Accepted; the Workspace changes state once the cluster has done it
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkspaceChange" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: "`WORKSPACE_NOT_READY`: not in a state it can cordon from, or an operation on it is under way."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /workspaces/{workspaceId}:uncordon:
+    parameters:
+      - $ref: "#/components/parameters/workspaceId"
+    post:
+      operationId: uncordonWorkspace
+      security: [{ session: [], csrf: [] }]
+      summary: Unfreeze a Cordoned Workspace (OrgOwner or OrgAdmin)
+      description: |
+        The Workspace is Ready (or Degraded) again once the
+        `workspace.uncordon` operation succeeds.
+      responses:
+        "200":
+          description: Already so
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkspaceChange" }
+        "202":
+          description: Accepted; the Workspace changes state once the cluster has done it
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkspaceChange" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: "`WORKSPACE_NOT_READY`: not in a state it can uncordon from, or an operation on it is under way."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /workspaces/{workspaceId}/usage:
+    parameters:
+      - $ref: "#/components/parameters/workspaceId"
+    get:
+      operationId: getWorkspaceUsage
+      summary: What the Workspace's Pods use of its quota, in all and per Namespace (anyone who sees it)
+      description: |
+        As the controller last reported it, from the ResourceQuota of each
+        Namespace; empty until it has.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkspaceUsage" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /workspaces/{workspaceId}/operations:
+    parameters:
+      - $ref: "#/components/parameters/workspaceId"
+    get:
+      operationId: listWorkspaceOperations
+      summary: The Workspace's operations, newest first (anyone who sees it)
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - name: cursor
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OperationList" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /workspaces/{workspaceId}/routes:
+    parameters:
+      - $ref: "#/components/parameters/workspaceId"
+    get:
+      operationId: listWorkspaceRoutes
+      summary: Routes of the Workspace (anyone who sees the Workspace)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkspaceRouteList" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createWorkspaceRoute
+      security: [{ session: [], csrf: [] }]
+      summary: Publish a Service of the Workspace on the apps domain (OrgOwner, OrgAdmin, or a member of a group holding TenantOwner)
+      description: |
+        The hostname is `<name>-<k8sName>.<apps domain>`, put together here
+        (PRODUCT-PLAN §7.6): its first label must fit 63 characters. The
+        controller builds the Ingress with the platform's wildcard
+        certificate; nothing of TLS lands in the Namespace. Answers 202 with
+        the `route.create` operation. A Route only says the Ingress exists:
+        a Service without Pods answers 503.
+      parameters:
+        - $ref: "#/components/parameters/idempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorkspaceRouteInput" }
+      responses:
+        "202":
+          description: Accepted; the cluster follows
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkspaceRouteChange" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: |
+            `WORKSPACE_NOT_READY`: the Workspace is not Ready or Degraded, an operation on it is under way,
+            or the Namespace is not Active yet (`details.field` = `namespace`).
+            `ROUTE_QUOTA_EXCEEDED`: the Workspace has 20 Routes.
+            `ROUTE_HOSTNAME_TAKEN`: another Route holds the hostname (`details.field` = `name`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "422": { $ref: "#/components/responses/IdempotencyKeyReused" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /workspaces/{workspaceId}/routes/{routeId}:
+    parameters:
+      - $ref: "#/components/parameters/workspaceId"
+      - name: routeId
+        in: path
+        required: true
+        schema: { type: string, maxLength: 64 }
+    delete:
+      operationId: deleteWorkspaceRoute
+      security: [{ session: [], csrf: [] }]
+      summary: Take a Route down (OrgOwner, OrgAdmin, or a member of a group holding TenantOwner)
+      description: Answers 202 with the `route.delete` operation; the hostname is free once the Ingress is gone.
+      responses:
+        "202":
+          description: Accepted; the cluster follows
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkspaceRouteChange" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: "`WORKSPACE_NOT_READY`: the Workspace is not Ready or Degraded, or an operation on it is under way."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /workspaces/{workspaceId}/kubeconfig:
+    parameters:
+      - $ref: "#/components/parameters/workspaceId"
+    get:
+      operationId: getWorkspaceKubeconfig
+      summary: A kubeconfig for the Workspace's cluster (anyone who sees the Workspace)
+      description: |
+        No credential in it (PRODUCT-PLAN §11.2): the server is the cluster's
+        Capsule Proxy, and kubectl gets a token from Keycloak through
+        kubelogin (`kubectl oidc-login`, client `kubectl`) with the user's own
+        login. Removing someone from a group needs nothing done to the file
+        (§9.3). The context is named after the Workspace (`k8sName`) and
+        starts in its first Namespace. Each download is audited.
+      responses:
+        "200":
+          description: The kubeconfig, as a file to save
+          headers:
+            Content-Disposition:
+              required: true
+              schema: { type: string }
+          content:
+            application/yaml:
+              schema: { type: string }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /workspaces/{workspaceId}/console-link:
+    parameters:
+      - $ref: "#/components/parameters/workspaceId"
+    get:
+      operationId: getWorkspaceConsoleLink
+      summary: The web console (Headlamp) of the Workspace's cluster (anyone who sees the Workspace)
+      description: |
+        Headlamp signs in with the same Keycloak session as the portal and
+        sees what the user's groups may see (PRODUCT-PLAN §12). 409
+        `CLUSTER_NOT_READY` while the cluster is Unavailable.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConsoleLink" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: "`CLUSTER_NOT_READY`: the cluster is Unavailable."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /workspaces/{workspaceId}/bindings:
+    parameters:
+      - $ref: "#/components/parameters/workspaceId"
+    get:
+      operationId: listWorkspaceBindings
+      summary: Groups bound to the Workspace and their role (anyone who sees the Workspace)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkspaceBindingList" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /workspaces/{workspaceId}/bindings/{groupId}:
+    parameters:
+      - $ref: "#/components/parameters/workspaceId"
+      - $ref: "#/components/parameters/groupId"
+    put:
+      operationId: putWorkspaceBinding
+      security: [{ session: [], csrf: [] }]
+      summary: Give a group of the organization a role in the Workspace (OrgOwner or OrgAdmin)
+      description: |
+        Answers 200 when the group already holds that role; otherwise 202
+        with the `workspace.update` operation that reaches the cluster. The
+        members get or lose `tenantry:tenant-users` and the role with their
+        next token.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorkspaceBindingRole" }
+      responses:
+        "200":
+          description: Unchanged
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkspaceBindingChange" }
+        "202":
+          description: Changed; the cluster follows
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkspaceBindingChange" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: |
+            `WORKSPACE_NOT_READY`: the Workspace is not Ready or Degraded, or an operation on it is under way.
+            `LAST_OWNER_BINDING`: the group is the last TenantOwner.
+            `GROUP_SYNC_PENDING`: the group has not reached Keycloak yet.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+    delete:
+      operationId: deleteWorkspaceBinding
+      security: [{ session: [], csrf: [] }]
+      summary: Take a group's role in the Workspace away (OrgOwner or OrgAdmin)
+      description: |
+        Answers 204 when the group holds no role; otherwise 202 with the
+        `workspace.update` operation.
+      responses:
+        "202":
+          description: Removed; the cluster follows
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkspaceBindingChange" }
+        "204": { description: The group holds no role in the Workspace }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: |
+            `WORKSPACE_NOT_READY`: the Workspace is not Ready or Degraded, or an operation on it is under way.
+            `LAST_OWNER_BINDING`: the group is the last TenantOwner.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /workspaces/{workspaceId}/namespaces:
+    parameters:
+      - $ref: "#/components/parameters/workspaceId"
+    get:
+      operationId: listWorkspaceNamespaces
+      summary: Namespaces of the Workspace, however created (anyone who sees the Workspace)
+      description: |
+        `source` tells a Namespace asked for on the portal from one created
+        with kubectl or Headlamp; both count against `namespaceQuota`.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkspaceNamespaceList" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createWorkspaceNamespace
+      security: [{ session: [], csrf: [] }]
+      summary: Create a Namespace (OrgOwner, OrgAdmin, or a member of a group holding TenantOwner)
+      description: |
+        The body names the suffix; the Namespace is `<org>-<workspace>-<name>`.
+        Answers 202 with the `namespace.create` operation; Developers and
+        Viewers get 403.
+      parameters:
+        - $ref: "#/components/parameters/idempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorkspaceNamespaceInput" }
+      responses:
+        "202":
+          description: Accepted; the cluster follows
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkspaceNamespaceChange" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: |
+            `WORKSPACE_NOT_READY`: the Workspace is not Ready or Degraded, or an operation on it is under way.
+            `CONFLICT`: a Namespace has this name (`details.field` = `name`), or the Workspace has as
+            many Namespaces as `namespaceQuota` allows (`details.limit` = `namespaceQuota`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "422": { $ref: "#/components/responses/IdempotencyKeyReused" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /workspaces/{workspaceId}/namespaces/{name}:
+    parameters:
+      - $ref: "#/components/parameters/workspaceId"
+      - name: name
+        in: path
+        required: true
+        description: The full name, e.g. `acme-solar-frontend`
+        schema: { type: string, maxLength: 63 }
+    delete:
+      operationId: deleteWorkspaceNamespace
+      security: [{ session: [], csrf: [] }]
+      summary: Delete a Namespace with everything in it (OrgOwner, OrgAdmin, or a member of a group holding TenantOwner)
+      description: Also a Namespace created with kubectl. Answers 202 with the `namespace.delete` operation.
+      responses:
+        "202":
+          description: Accepted; the cluster follows
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkspaceNamespaceChange" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: "`WORKSPACE_NOT_READY`: the Workspace is not Ready or Degraded, or an operation on it is under way."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
         "429": { $ref: "#/components/responses/RateLimited" }
 
   /operations/{operationId}:
@@ -697,6 +1503,54 @@ paths:
         "422": { $ref: "#/components/responses/IdempotencyKeyReused" }
         "429": { $ref: "#/components/responses/RateLimited" }
 
+  /operations/{operationId}/events:
+    parameters:
+      - $ref: "#/components/parameters/operationId"
+    get:
+      operationId: getOperationEvents
+      summary: Follow an operation as server-sent events (who may read it)
+      description: |
+        Each event is `operation`, its data the same JSON as `GET
+        /operations/{operationId}`: one at once, one at every change. The
+        stream ends after Succeeded, Failed or Blocked, and after 10
+        minutes; a comment line every 15 s keeps proxies from closing it.
+        Polling `GET /operations/{operationId}` every 2 s does the same.
+      responses:
+        "200":
+          description: An event stream
+          content:
+            text/event-stream:
+              schema: { type: string }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /operations/{operationId}:force:
+    parameters:
+      - $ref: "#/components/parameters/operationId"
+    post:
+      operationId: forceOperation
+      security: [{ session: [], csrf: [] }]
+      summary: Force a Blocked Workspace delete past what holds it (Platform Admin)
+      description: |
+        The finalizer stops waiting for the Namespaces and deletes the
+        Tenant; objects still held (volumes) are left for the Admin to
+        clean up. Always audited (PRODUCT-PLAN §16.5).
+      responses:
+        "200":
+          description: Running again
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Operation" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: "`CONFLICT`: not a Blocked Workspace delete."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
   /admin/organizations:
     get:
       operationId: adminListOrganizations
@@ -723,6 +1577,707 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AdminOrganizationList" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createAdminOrganization
+      security: [{ session: [], csrf: [] }]
+      summary: Create an Active organization for a customer, with its owner, entitlement and default cluster grant (Platform Admin)
+      description: |
+        One transaction, like an approval (architecture/03-flows.md §2a): the
+        organization is Active at once, the owner is its OrgOwner and joins
+        `admins`, and the default groups reach Keycloak asynchronously. The
+        owner must have logged in to the portal at least once (422
+        `OWNER_USER_NOT_FOUND`): there is no invitation to become owner, since
+        an organization is never without its one OrgOwner.
+      parameters:
+        - $ref: "#/components/parameters/idempotencyKeyRequired"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AdminOrganizationCreate" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApprovedOrganization" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409":
+          description: |
+            `SLUG_TAKEN`: another organization has the slug.
+            `CLUSTER_NOT_READY`: the grant's cluster is not Ready.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "422":
+          description: |
+            `OWNER_USER_NOT_FOUND`: nobody with this email has logged in.
+            `IDEMPOTENCY_KEY_REUSED`: the key came with another request.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /admin/organizations/{orgId}:
+    parameters:
+      - $ref: "#/components/parameters/adminOrgId"
+    get:
+      operationId: getAdminOrganization
+      summary: One organization with its entitlement, cluster grants and usage (Platform Admin)
+      description: |
+        `usage` gives the same numbers as `GET /organizations/{orgId}/usage`.
+        A Pending or Rejected request has no entitlement, grants or usage yet.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminOrganizationDetail" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteAdminOrganization
+      security: [{ session: [], csrf: [] }]
+      summary: Delete an empty organization (Platform Admin)
+      description: |
+        The owner's delete (`DELETE /organizations/{orgId}`), done by a
+        Platform Admin for an organization whose owner cannot: the same
+        checks (no Workspace left, none in address quarantine, no dedicated
+        node) and the same effects (grants go, invitations and transfers
+        end, groups leave Keycloak), with the admin as the actor of the audit
+        event. A Deleted organization answers 204 again; a request (Pending
+        or Rejected) is rejected, not deleted.
+      responses:
+        "204": { description: "Deleted, or deleted already" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: |
+            `ORG_NOT_ACTIVE`: a request, Pending or Rejected.
+            `ORGANIZATION_NOT_EMPTY`: as for the owner's delete: `details.workspaces`,
+            `details.dedicatedNodes`, `details.quarantinedWorkspaces` and `details.deletableAfter`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /admin/organizations/{orgId}/entitlement:
+    parameters:
+      - $ref: "#/components/parameters/adminOrgId"
+    put:
+      operationId: putAdminEntitlement
+      security: [{ session: [], csrf: [] }]
+      summary: Change an organization's entitlement (Platform Admin)
+      description: |
+        Every limit must stay at or above what the organization uses, and
+        `maxGroups` at 3 or more (the default groups count): otherwise 409
+        `ENTITLEMENT_BELOW_USAGE` with `details.limit` (the first limit too
+        low), `details.used` and `details.requested`. The audit event keeps
+        the values before and after.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Entitlement" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Entitlement" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: |
+            `ENTITLEMENT_BELOW_USAGE`: a limit below what is used.
+            `ORG_NOT_ACTIVE`: a request still under review, or rejected.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /admin/users:
+    get:
+      operationId: listAdminUsers
+      summary: Users who have logged in, by email (Platform Admin)
+      description: |
+        Ordered by email. `q` keeps those whose email or display name
+        contains it, case-insensitively; `status` keeps Active or Disabled
+        accounts (every account without it).
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string, maxLength: 254 }
+        - name: status
+          in: query
+          schema: { type: string, enum: [Active, Disabled] }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+        - name: cursor
+          in: query
+          description: Opaque; pass `nextCursor` from the previous page.
+          schema: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminUserList" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /admin/users/{userId}:disable:
+    parameters:
+      - name: userId
+        in: path
+        required: true
+        schema: { type: string, maxLength: 64 }
+    post:
+      operationId: disableUser
+      security: [{ session: [], csrf: [] }]
+      summary: Disable a user's account (Platform Admin)
+      description: |
+        One transaction: `status=Disabled`, every portal session of the user
+        ends, and the group sync worker disables the account in Keycloak
+        (`syncStatus` Pending until it has). A Platform Admin cannot disable
+        themselves. Disabling a disabled user changes nothing.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminUser" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /admin/users/{userId}:enable:
+    parameters:
+      - name: userId
+        in: path
+        required: true
+        schema: { type: string, maxLength: 64 }
+    post:
+      operationId: enableUser
+      security: [{ session: [], csrf: [] }]
+      summary: Enable a disabled user's account again (Platform Admin)
+      description: The group sync worker enables the account in Keycloak. Enabling an active user changes nothing.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminUser" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /admin/organizations/{orgId}/cluster-grants/{clusterId}:
+    parameters:
+      - $ref: "#/components/parameters/adminOrgId"
+      - $ref: "#/components/parameters/clusterId"
+    put:
+      operationId: putClusterGrant
+      security: [{ session: [], csrf: [] }]
+      summary: Give an Active organization a grant on a cluster, or change it (Platform Admin)
+      description: |
+        `clusterId` in the body must be the path's. A new grant needs a Ready
+        cluster (409 `CLUSTER_NOT_READY`) and is the default when it is the
+        organization's only one. The grant lists at least one network pool;
+        every pool is on its cluster, a network pool shared or the
+        organization's own. Changing a grant sends nothing to the cluster and
+        never touches running Workspaces (PRODUCT-PLAN §5.5); the audit event
+        keeps the values before and after.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ClusterGrantInput" }
+      responses:
+        "200":
+          description: Changed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClusterGrant" }
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClusterGrant" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: |
+            `CLUSTER_NOT_READY`: a new grant on a cluster that is not Ready.
+            `ORG_NOT_ACTIVE`: the organization is not Active.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+    delete:
+      operationId: deleteClusterGrant
+      security: [{ session: [], csrf: [] }]
+      summary: Take an organization's grant on a cluster away (Platform Admin)
+      description: |
+        Refused (409 `CONFLICT`, `details.dedicatedNodes`) while the
+        organization holds dedicated nodes on the cluster. Deleting the
+        default grant makes the oldest grant left the default.
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: Dedicated nodes left (`CONFLICT`), or the organization is not Active (`ORG_NOT_ACTIVE`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /admin/cluster-grants:
+    get:
+      operationId: listAdminClusterGrants
+      summary: Every grant of every organization, with what its Workspaces hold (Platform Admin)
+      parameters:
+        - name: clusterId
+          in: query
+          schema: { $ref: "#/components/schemas/PoolId" }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+        - name: cursor
+          in: query
+          description: Opaque; pass `nextCursor` from the previous page.
+          schema: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminClusterGrantList" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /admin/clusters:
+    get:
+      operationId: listAdminClusters
+      summary: The cluster registry (Platform Admin)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminClusterList" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: registerCluster
+      security: [{ session: [], csrf: [] }]
+      summary: Register a cluster; it stays Registered until an Admin marks it Ready (Platform Admin)
+      parameters:
+        - $ref: "#/components/parameters/idempotencyKeyRequired"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ClusterCreate" }
+      responses:
+        "201":
+          description: Registered
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminCluster" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409":
+          description: A cluster with this id exists (`CONFLICT`, `details.field` = `id`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "422": { $ref: "#/components/responses/IdempotencyKeyReused" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /admin/clusters/{clusterId}:
+    parameters:
+      - $ref: "#/components/parameters/clusterId"
+    delete:
+      operationId: deleteCluster
+      security: [{ session: [], csrf: [] }]
+      summary: Delete a cluster registered by mistake (Platform Admin)
+      description: |
+        Only while it is Registered (never made Ready) and nothing refers
+        to it: no grant, shared pool, network pool, node, node grant,
+        onboarding policy, Workspace or outbox event. Deleting a deleted
+        cluster again answers 204 (its cluster.delete is in the audit trail).
+      responses:
+        "204": { description: "Deleted, or deleted already" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: |
+            `CONFLICT`: `details.status` when the cluster is not Registered; otherwise one count per
+            kind of thing still referring to it (`grants`, `sharedPools`, `networkPools`, `nodes`,
+            `nodeGrants`, `policies`, `workspaces`, `outboxEvents`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+    patch:
+      operationId: patchCluster
+      security: [{ session: [], csrf: [] }]
+      summary: Change a cluster's metadata or status (Platform Admin)
+      description: |
+        Status moves as architecture/04-state-machines.md §6 allows, set by
+        hand in the MVP: `Registered → Ready`, then among `Ready`,
+        `Maintenance` and `Unavailable`; never back to `Registered` (409
+        `CONFLICT`, `details.field` = `status`). `reservedCidrs` may not
+        overlap a network pool of the cluster (409 `CIDR_OVERLAP`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ClusterPatch" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminCluster" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: A status change not allowed (`CONFLICT`), or reserved ranges overlapping a network pool (`CIDR_OVERLAP`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /admin/clusters/{clusterId}/nodes:
+    parameters:
+      - $ref: "#/components/parameters/clusterId"
+    get:
+      operationId: listClusterNodes
+      summary: The nodes of a cluster as last reported, free, in a pool or dedicated (Platform Admin)
+      description: |
+        The operator reports them (PlatformNodeInventory) and the
+        provisioning worker copies them here; the seed writes them once
+        before the operator has.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClusterNodeList" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /admin/clusters/{clusterId}/shared-pools:
+    parameters:
+      - $ref: "#/components/parameters/clusterId"
+    get:
+      operationId: listSharedPools
+      summary: A cluster's shared pools with their nodes and capacity (Platform Admin)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SharedPoolList" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createSharedPool
+      security: [{ session: [], csrf: [] }]
+      summary: Add a shared pool to a cluster (Platform Admin)
+      description: |
+        The id is a DNS label unique across clusters; `system` is the label
+        of the system pool and refused. A node that joins must be free: a
+        Ready worker of the cluster, in no pool and dedicated to nobody. A
+        `sharedpool.update` operation has the operator label them.
+      parameters:
+        - $ref: "#/components/parameters/idempotencyKeyRequired"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SharedPoolCreate" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SharedPool" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: A pool with this id exists (`CONFLICT`, `details.field` = `id`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "422": { $ref: "#/components/responses/IdempotencyKeyReused" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /admin/clusters/{clusterId}/shared-pools/{poolId}:
+    parameters:
+      - $ref: "#/components/parameters/clusterId"
+      - $ref: "#/components/parameters/poolId"
+    put:
+      operationId: putSharedPool
+      security: [{ session: [], csrf: [] }]
+      summary: Change a shared pool's name, overcommit ratio, system reserve and nodes (Platform Admin)
+      description: |
+        `nodes` is the whole list: a node left out leaves the pool (its Pods
+        keep running: drain it yourself to take it out for good). A node
+        that joins must be free. A change of nodes starts a
+        `sharedpool.update` operation: the operator labels the pool's nodes
+        and takes the label off the others. The audit event keeps before
+        and after.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SharedPoolInput" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SharedPool" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /admin/clusters/{clusterId}/network-pools:
+    parameters:
+      - $ref: "#/components/parameters/clusterId"
+    get:
+      operationId: listNetworkPools
+      summary: A cluster's network pools (Platform Admin)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NetworkPoolList" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createNetworkPool
+      security: [{ session: [], csrf: [] }]
+      summary: Add a network pool to a cluster (Platform Admin)
+      description: |
+        Its ranges overlap no other network pool of the cluster and none of
+        the cluster's reserved ranges (409 `CIDR_OVERLAP`, `details.cidr`,
+        `details.conflictsWith`). Without `organizationId` any
+        organization's grant may list it.
+      parameters:
+        - $ref: "#/components/parameters/idempotencyKeyRequired"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NetworkPoolCreate" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NetworkPool" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: A pool with this id exists (`CONFLICT`), or a range overlaps (`CIDR_OVERLAP`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "422": { $ref: "#/components/responses/IdempotencyKeyReused" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /admin/clusters/{clusterId}/network-pools/{poolId}:
+    parameters:
+      - $ref: "#/components/parameters/clusterId"
+      - $ref: "#/components/parameters/poolId"
+    patch:
+      operationId: patchNetworkPool
+      security: [{ session: [], csrf: [] }]
+      summary: Change a network pool's ranges or prefix lengths (Platform Admin)
+      description: |
+        A range added is checked like a new pool's. Only the database
+        changes: CIDRs are handed out by the API.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NetworkPoolPatch" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NetworkPool" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: A range overlaps (`CIDR_OVERLAP`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /admin/organizations/{orgId}/cluster-grants/{clusterId}/dedicated-nodes:
+    parameters:
+      - $ref: "#/components/parameters/adminOrgId"
+      - $ref: "#/components/parameters/clusterId"
+    put:
+      operationId: putDedicatedNodes
+      security: [{ session: [], csrf: [] }]
+      summary: Set the nodes an organization holds on a cluster (Platform Admin)
+      description: |
+        `nodes` is the whole set, under the organization's grant on the
+        cluster (404 without one). A new node must be a worker of the cluster
+        in no pool and dedicated to nobody; it starts `NotReady` until the
+        operator has checked it. A node left out is revoked; a node kept
+        takes the system reserve given. Each node given or taken back starts
+        a `node.grant` or `node.revoke` operation. The audit event keeps
+        before and after.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DedicatedNodesInput" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DedicatedNodeList" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: The organization is not Active (`ORG_NOT_ACTIVE`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /admin/health:
+    get:
+      operationId: getPlatformHealth
+      summary: The parts the platform needs, the work in hand and each cluster's pools (Platform Admin)
+      description: |
+        Judged from the database: how long events and group changes have
+        waited, the group sync worker's last failure, each cluster's status
+        and last health check (every 30 s by the provisioning worker).
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PlatformHealth" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /admin/onboarding-policy:
+    get:
+      operationId: getOnboardingPolicy
+      summary: What approving a request proposes (Platform Admin)
+      description: 404 when no policy is active.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Approval" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: putOnboardingPolicy
+      security: [{ session: [], csrf: [] }]
+      summary: Replace the onboarding policy (Platform Admin)
+      description: |
+        `clusterGrant.clusterId` is the default cluster of new
+        organizations. What the policy proposes must suit any organization:
+        its network pools are shared ones. Grants already given are copies
+        and do not change (PRODUCT-PLAN §5.2.1).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Approval" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Approval" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /admin/operations:
+    get:
+      operationId: listAdminOperations
+      summary: Operations of every organization and of clusters, newest first (Platform Admin)
+      parameters:
+        - name: state
+          in: query
+          schema: { type: string, enum: [Pending, Running, Succeeded, Failed, Blocked] }
+        - name: attention
+          in: query
+          description: |
+            Only what needs a Platform Admin: Failed or Blocked, and still the
+            last word on its target. A later operation on the same target, a
+            Workspace deleted, a node grant revoked or an organization deleted
+            supersedes it. The Health page counts the same.
+          schema: { type: boolean, default: false }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+        - name: cursor
+          in: query
+          description: Opaque; pass `nextCursor` from the previous page.
+          schema: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OperationList" }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
@@ -842,8 +2397,26 @@ components:
       description: Organization id (`org-<ulid>`). Not a slug, which a Rejected and a Pending request may share.
       schema: { type: string }
 
+    clusterId:
+      name: clusterId
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/PoolId" }
+
+    poolId:
+      name: poolId
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/PoolId" }
+
     groupId:
       name: groupId
+      in: path
+      required: true
+      schema: { type: string, maxLength: 64 }
+
+    workspaceId:
+      name: workspaceId
       in: path
       required: true
       schema: { type: string, maxLength: 64 }
@@ -909,7 +2482,10 @@ components:
   schemas:
     ErrorCode:
       type: string
-      description: Stable error codes the UI switches on (IMPLEMENTATION-PLAN §3.3). Grows with the endpoints.
+      description: |
+        Stable error codes the UI switches on (IMPLEMENTATION-PLAN §3.3). Grows with the endpoints.
+        `SERVICE_BUSY` (503, any operation): no database connection was free
+        within 5 seconds; nothing was done, retry after `Retry-After` seconds.
       enum:
         - VALIDATION_FAILED
         - UNAUTHENTICATED
@@ -930,6 +2506,26 @@ components:
         - RECIPIENT_NOT_ORG_ADMIN
         - TRANSFER_INVALID
         - LEAVE_NOT_ALLOWED
+        - OWNER_USER_NOT_FOUND
+        - ENTITLEMENT_BELOW_USAGE
+        - CIDR_OVERLAP
+        - CLUSTER_NOT_GRANTED
+        - LAST_OWNER_BINDING
+        - GROUP_SYNC_PENDING
+        - WORKSPACE_NOT_READY
+        - CLUSTER_GRANT_QUOTA_EXCEEDED
+        - CLUSTER_GRANT_BELOW_ALLOCATION
+        - WORKSPACE_QUOTA_BELOW_USAGE
+        - ORGANIZATION_NOT_EMPTY
+        - COMPUTE_POOL_CAPACITY_EXCEEDED
+        - DEDICATED_NODE_NOT_GRANTED
+        - DEDICATED_NODE_NOT_READY
+        - DEDICATED_NODE_INSUFFICIENT_CAPACITY
+        - CIDR_OUTSIDE_ALLOWED_POOL
+        - NETWORK_POOL_EXHAUSTED
+        - ROUTE_QUOTA_EXCEEDED
+        - ROUTE_HOSTNAME_TAKEN
+        - SERVICE_BUSY
         - INTERNAL
 
     ErrorResponse:
@@ -957,10 +2553,10 @@ components:
 
     Operation:
       type: object
-      required: [id, orgId, resourceType, resourceId, type, state, progress, correlationId, createdAt, updatedAt]
+      required: [id, resourceType, resourceId, type, state, progress, correlationId, createdAt, updatedAt]
       properties:
         id: { type: string }
-        orgId: { type: string }
+        orgId: { type: string, description: "Absent on an operation on a cluster itself, e.g. sharedpool.update; only a Platform Admin sees those" }
         resourceType: { type: string, description: e.g. Workspace }
         resourceId: { type: string }
         type: { type: string, description: e.g. workspace.create }
@@ -971,6 +2567,12 @@ components:
             Pending: waiting to reach the cluster. Running: the cluster is working on it.
             Failed can be retried; Blocked needs a Platform Admin.
         progress: { type: integer, minimum: 0, maximum: 100 }
+        message:
+          type: string
+          description: |
+            While Running, what the cluster reports is not done yet (its
+            Conditions not True), e.g. a Capsule replication retried. Absent
+            when there is nothing to say.
         errorCode: { type: string, description: "Set when Failed or Blocked, e.g. APPLY_FAILED" }
         errorMessage: { type: string }
         correlationId: { type: string, description: "Request id of the call that started it, for support" }
@@ -1075,10 +2677,384 @@ components:
         maxMembers: { type: integer, minimum: 1, maximum: 10000 }
         maxGroups:
           type: integer
-          minimum: 3
+          minimum: 0
           maximum: 1000
-          description: Includes the three default groups.
+          description: |
+            Includes the three default groups, so at least 3: fewer is
+            `VALIDATION_FAILED` when approving or creating an organization,
+            and `ENTITLEMENT_BELOW_USAGE` when changing an entitlement.
         maxWorkspacesTotal: { type: integer, minimum: 0, maximum: 1000 }
+
+    WorkspaceRole:
+      type: string
+      enum: [TenantOwner, Developer, Viewer]
+      description: "TenantOwner: owner of the Capsule Tenant. Developer, Viewer: tenantry:tenant-developer, tenantry:tenant-viewer (PRODUCT-PLAN §10.3)"
+
+    WorkspaceState:
+      type: string
+      enum: [Provisioning, Ready, Updating, Cordoned, Degraded, Failed, Deleting]
+      description: architecture/04-state-machines §1
+
+    WorkspaceSlug:
+      type: string
+      minLength: 2
+      maxLength: 20
+      pattern: "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+
+    NamespaceSuffix:
+      type: string
+      minLength: 1
+      maxLength: 42
+      pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+      description: "The part after `<org>-<workspace>-`; the full name must fit 63 characters."
+
+    WorkspaceResources:
+      type: object
+      description: |
+        The quota every Namespace of the Workspace shares (PRODUCT-PLAN §5.4).
+        Shared: limits at least the requests. Dedicated (M8): limits equal
+        the requests and may be left out.
+      required: [requestsCpu, requestsMemory, pods, requestsStorage, namespaceQuota]
+      additionalProperties: false
+      properties:
+        requestsCpu: { $ref: "#/components/schemas/Quantity" }
+        requestsMemory: { $ref: "#/components/schemas/Quantity" }
+        limitsCpu: { $ref: "#/components/schemas/Quantity" }
+        limitsMemory: { $ref: "#/components/schemas/Quantity" }
+        pods: { type: integer, minimum: 1, maximum: 100000 }
+        requestsStorage: { $ref: "#/components/schemas/Quantity" }
+        namespaceQuota: { type: integer, minimum: 1, maximum: 100, description: "Namespaces the Workspace may hold, however created" }
+
+    WorkspaceCompute:
+      type: object
+      required: [mode]
+      additionalProperties: false
+      properties:
+        mode: { type: string, enum: [Shared, Dedicated] }
+        sharedPoolId: { $ref: "#/components/schemas/PoolId" }
+        dedicatedNodeGrantId: { type: string, maxLength: 64 }
+
+    WorkspaceBindingInput:
+      type: object
+      required: [groupId, role]
+      additionalProperties: false
+      properties:
+        groupId: { type: string, maxLength: 64 }
+        role: { $ref: "#/components/schemas/WorkspaceRole" }
+
+    WorkspaceCreate:
+      type: object
+      required: [slug, displayName, clusterId, compute, resources, bindings]
+      additionalProperties: false
+      properties:
+        slug: { $ref: "#/components/schemas/WorkspaceSlug" }
+        displayName: { type: string, minLength: 1, maxLength: 80 }
+        clusterId: { type: string, maxLength: 63 }
+        compute: { $ref: "#/components/schemas/WorkspaceCompute" }
+        resources: { $ref: "#/components/schemas/WorkspaceResources" }
+        namespaces:
+          type: array
+          description: Namespaces to create with the Workspace, as suffixes; they count against `namespaceQuota`.
+          maxItems: 100
+          uniqueItems: true
+          items: { $ref: "#/components/schemas/NamespaceSuffix" }
+        network: { $ref: "#/components/schemas/WorkspaceNetworkInput" }
+        bindings:
+          type: array
+          description: Groups of the organization and their role; at least one TenantOwner, each group once.
+          minItems: 1
+          maxItems: 50
+          items: { $ref: "#/components/schemas/WorkspaceBindingInput" }
+
+    WorkspacePatch:
+      type: object
+      additionalProperties: false
+      properties:
+        displayName: { type: string, minLength: 1, maxLength: 80 }
+        resources: { $ref: "#/components/schemas/WorkspaceResources" }
+
+    WorkspaceChange:
+      type: object
+      required: [workspace]
+      properties:
+        workspace: { $ref: "#/components/schemas/Workspace" }
+        operation:
+          description: Set when something changed
+          allOf: [{ $ref: "#/components/schemas/Operation" }]
+
+    WorkspaceUsage:
+      type: object
+      required: [items, namespaces]
+      properties:
+        items:
+          type: array
+          description: Each quota of the Workspace, with what is used of it
+          items: { $ref: "#/components/schemas/QuotaUse" }
+        namespaces:
+          type: array
+          items: { $ref: "#/components/schemas/WorkspaceNamespace" }
+
+    QuotaUse:
+      type: object
+      required: [resource, used, limit]
+      properties:
+        resource: { type: string, enum: [requestsCpu, requestsMemory, limitsCpu, limitsMemory, pods, requestsStorage] }
+        used: { type: string, description: "A quantity; 0 until reported" }
+        limit: { type: string }
+
+    WorkspaceBindingRole:
+      type: object
+      required: [role]
+      additionalProperties: false
+      properties:
+        role: { $ref: "#/components/schemas/WorkspaceRole" }
+
+    WorkspaceBinding:
+      type: object
+      required: [groupId, groupName, role]
+      properties:
+        groupId: { type: string }
+        groupName: { type: string }
+        role: { $ref: "#/components/schemas/WorkspaceRole" }
+
+    WorkspaceRouteInput:
+      type: object
+      required: [namespace, name, service, port]
+      additionalProperties: false
+      properties:
+        namespace: { type: string, maxLength: 63, description: "A Namespace of the Workspace, by its full name" }
+        name: { type: string, minLength: 1, maxLength: 63, pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" }
+        service: { type: string, minLength: 1, maxLength: 63, description: A Service in that Namespace }
+        port: { type: integer, minimum: 1, maximum: 65535 }
+
+    WorkspaceRoute:
+      type: object
+      required: [id, namespace, name, hostname, url, service, port, state, message, createdAt]
+      properties:
+        id: { type: string }
+        namespace: { type: string }
+        name: { type: string }
+        hostname: { type: string }
+        url: { type: string, description: "https://<hostname>" }
+        service: { type: string }
+        port: { type: integer }
+        state:
+          type: string
+          enum: [Desired, Creating, Active, Deleting]
+          description: architecture/04-state-machines §9.3
+        message: { type: string, description: "Why the controller could not build the Ingress; empty when it did" }
+        createdAt: { type: string, format: date-time }
+
+    WorkspaceRouteList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/WorkspaceRoute" }
+
+    WorkspaceRouteChange:
+      type: object
+      required: [route, operation]
+      properties:
+        route: { $ref: "#/components/schemas/WorkspaceRoute" }
+        operation: { $ref: "#/components/schemas/Operation" }
+
+    ConsoleLink:
+      type: object
+      required: [url]
+      properties:
+        url: { type: string, description: "The cluster's Headlamp, opened in the Workspace's first Namespace when it has one" }
+
+    WorkspaceBindingList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/WorkspaceBinding" }
+
+    WorkspaceBindingChange:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: Every binding of the Workspace after the change
+          items: { $ref: "#/components/schemas/WorkspaceBinding" }
+        operation: { $ref: "#/components/schemas/Operation" }
+
+    WorkspaceNamespaceInput:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name: { $ref: "#/components/schemas/NamespaceSuffix" }
+
+    WorkspaceNamespace:
+      type: object
+      required: [name, source, state, usage, unschedulablePods, createdAt]
+      properties:
+        name: { type: string, description: "The full name, `<org>-<workspace>-<suffix>`" }
+        source: { type: string, enum: [portal, kubectl] }
+        state:
+          type: string
+          enum: [Desired, Creating, Active, Deleting]
+          description: architecture/04-state-machines §9.2
+        usage:
+          type: object
+          description: What its Pods request, from its ResourceQuota (e.g. `requests.cpu`); empty until reported.
+          additionalProperties: { type: string }
+        unschedulablePods:
+          type: integer
+          minimum: 0
+          description: Its Pods the scheduler cannot place (PodScheduled False, reason Unschedulable), as the controller last reported.
+        createdAt: { type: string, format: date-time }
+
+    WorkspaceNamespaceList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/WorkspaceNamespace" }
+
+    WorkspaceNamespaceChange:
+      type: object
+      required: [namespace, operation]
+      properties:
+        namespace: { $ref: "#/components/schemas/WorkspaceNamespace" }
+        operation: { $ref: "#/components/schemas/Operation" }
+
+    WorkspaceNetworkInput:
+      type: object
+      description: |
+        The Workspace's Pod address block (PRODUCT-PLAN §7.2). Left out: the
+        grant's first network pool, its default prefix length, the first
+        free block. `requestedCidr` (advanced) must be a free block of the pool.
+      additionalProperties: false
+      properties:
+        networkPoolId: { $ref: "#/components/schemas/PoolId" }
+        prefixLength: { type: integer, minimum: 16, maximum: 28 }
+        requestedCidr: { type: string, maxLength: 18 }
+
+    WorkspaceNetwork:
+      type: object
+      required: [networkPoolId, cidr, state]
+      properties:
+        networkPoolId: { type: string }
+        cidr: { type: string }
+        state: { type: string, enum: [Allocated, Releasing, Quarantined] }
+
+    WorkspaceValidation:
+      type: object
+      required: [valid, network]
+      properties:
+        valid: { type: boolean, enum: [true] }
+        network:
+          type: object
+          description: The block the Workspace would get now
+          required: [networkPoolId, cidr]
+          properties:
+            networkPoolId: { type: string }
+            cidr: { type: string }
+
+    AuditEvent:
+      type: object
+      required: [id, at, action, targetType, targetId, result, detail]
+      properties:
+        id: { type: string }
+        at: { type: string, format: date-time }
+        actor:
+          description: Absent when the platform acted on its own
+          allOf: [{ $ref: "#/components/schemas/UserSummary" }]
+        action: { type: string, description: e.g. workspace.create }
+        targetType: { type: string }
+        targetId: { type: string }
+        result: { type: string }
+        detail: { type: object, additionalProperties: true }
+
+    AuditEventList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/AuditEvent" }
+        nextCursor: { type: string }
+
+    WorkspaceCondition:
+      type: object
+      required: [type, status, reason, message]
+      properties:
+        type: { type: string, description: "e.g. CapsuleTenantReady (architecture/04 §1.2)" }
+        status: { type: string, enum: ["True", "False", "Unknown"] }
+        reason: { type: string }
+        message: { type: string }
+        lastTransitionTime: { type: string, format: date-time }
+
+    Workspace:
+      type: object
+      required: [id, orgId, clusterId, slug, k8sName, displayName, state, resources, compute, conditions, createdAt, updatedAt]
+      properties:
+        id: { type: string }
+        orgId: { type: string }
+        clusterId: { type: string }
+        slug: { type: string }
+        k8sName: { type: string, description: "`<org>-<slug>`: the Capsule Tenant and the prefix of its Namespaces" }
+        displayName: { type: string }
+        state: { $ref: "#/components/schemas/WorkspaceState" }
+        resources: { $ref: "#/components/schemas/WorkspaceResources" }
+        compute: { $ref: "#/components/schemas/WorkspaceCompute" }
+        network:
+          description: Absent on a Workspace created before network allocations
+          allOf: [{ $ref: "#/components/schemas/WorkspaceNetwork" }]
+        appsDomain:
+          type: string
+          description: The cluster's apps domain, where the Workspace's Routes answer; on `GET /workspaces/{workspaceId}` only.
+        myRoles:
+          type: array
+          description: |
+            The caller's roles in the Workspace through their groups, on
+            `GET /workspaces/{workspaceId}` only. The OrgOwner and OrgAdmins
+            manage it whatever this holds (their `myRole` on the organization).
+          items: { $ref: "#/components/schemas/WorkspaceRole" }
+        conditions:
+          type: array
+          description: As the controller last reported them; empty until it has.
+          items: { $ref: "#/components/schemas/WorkspaceCondition" }
+        scheduling:
+          description: |
+            Present while some of the Workspace's Pods cannot be placed on a
+            node; the state does not change for it (the Workspace stays
+            Ready). Shared: the pool's nodes are full. Dedicated: the
+            organization's node has no room.
+          allOf: [{ $ref: "#/components/schemas/WorkspaceScheduling" }]
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    WorkspaceScheduling:
+      type: object
+      required: [unschedulablePods, message]
+      properties:
+        unschedulablePods: { type: integer, minimum: 1 }
+        message: { type: string, description: "The scheduler's message on the Pod waiting the longest, e.g. `0/6 nodes are available: 3 Insufficient cpu.`" }
+        since: { type: string, format: date-time, description: When that Pod became unschedulable }
+
+    WorkspaceList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Workspace" }
+
+    WorkspaceAccepted:
+      type: object
+      required: [workspace, operation]
+      properties:
+        workspace: { $ref: "#/components/schemas/Workspace" }
+        operation: { $ref: "#/components/schemas/Operation" }
 
     Quantity:
       type: string
@@ -1159,6 +3135,520 @@ components:
       properties:
         entitlement: { $ref: "#/components/schemas/Entitlement" }
         clusterGrant: { $ref: "#/components/schemas/ClusterGrantInput" }
+
+    AdminCluster:
+      type: object
+      required: [id, displayName, status, proxyEndpoint, consoleUrl, appsDomain, reservedCidrs, createdAt]
+      properties:
+        id: { type: string }
+        displayName: { type: string }
+        status: { type: string, enum: [Registered, Ready, Maintenance, Unavailable] }
+        proxyEndpoint: { type: string, description: "Capsule Proxy: the server of tenant kubeconfigs" }
+        consoleUrl: { type: string, description: Headlamp }
+        appsDomain: { type: string, description: "Routes are <name>-<workspace>.<appsDomain>" }
+        reservedCidrs:
+          type: array
+          description: "Ranges the cluster already uses (Pod, Service, node CIDRs): network pools may not overlap them."
+          items: { type: string }
+        lastHealthCheck: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+
+    AdminClusterList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/AdminCluster" }
+
+    ClusterCreate:
+      type: object
+      required: [id, displayName, proxyEndpoint, consoleUrl, appsDomain]
+      additionalProperties: false
+      properties:
+        id: { $ref: "#/components/schemas/PoolId" }
+        displayName: { type: string, minLength: 1, maxLength: 80 }
+        proxyEndpoint: { type: string, maxLength: 2048 }
+        consoleUrl: { type: string, maxLength: 2048 }
+        appsDomain: { type: string, maxLength: 253 }
+        reservedCidrs:
+          type: array
+          maxItems: 20
+          items: { type: string, maxLength: 43 }
+
+    ClusterPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        displayName: { type: string, minLength: 1, maxLength: 80 }
+        status: { type: string, enum: [Registered, Ready, Maintenance, Unavailable] }
+        proxyEndpoint: { type: string, maxLength: 2048 }
+        consoleUrl: { type: string, maxLength: 2048 }
+        appsDomain: { type: string, maxLength: 253 }
+        reservedCidrs:
+          type: array
+          maxItems: 20
+          items: { type: string, maxLength: 43 }
+
+    OrganizationRef:
+      type: object
+      required: [id, slug, displayName]
+      properties:
+        id: { type: string }
+        slug: { type: string }
+        displayName: { type: string }
+
+    AdminClusterGrant:
+      type: object
+      required: [organization, clusterGrant, usage]
+      properties:
+        organization: { $ref: "#/components/schemas/OrganizationRef" }
+        clusterGrant: { $ref: "#/components/schemas/ClusterGrant" }
+        usage: { $ref: "#/components/schemas/GrantUsage" }
+
+    AdminClusterGrantList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/AdminClusterGrant" }
+        nextCursor: { type: string }
+
+    OperationList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Operation" }
+        nextCursor: { type: string }
+
+    NodeCapacity:
+      type: object
+      required: [cpu, memory, pods]
+      additionalProperties: false
+      properties:
+        cpu: { $ref: "#/components/schemas/Quantity" }
+        memory: { $ref: "#/components/schemas/Quantity" }
+        pods: { type: integer, minimum: 0, maximum: 100000 }
+
+    ClusterNode:
+      type: object
+      required: [name, kind, ready, schedulable, allocatable, observedAt]
+      properties:
+        name: { type: string }
+        kind: { type: string, enum: [ControlPlane, System, Worker] }
+        ready: { type: boolean }
+        schedulable: { type: boolean }
+        allocatable: { $ref: "#/components/schemas/NodeCapacity" }
+        sharedPoolId: { type: string }
+        dedicatedTo: { $ref: "#/components/schemas/OrganizationRef" }
+        observedAt: { type: string, format: date-time }
+
+    ClusterNodeList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ClusterNode" }
+
+    SharedPoolInput:
+      type: object
+      required: [name, allocationOvercommitRatio, systemReserve, nodes]
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+        allocationOvercommitRatio: { type: number, minimum: 1, maximum: 99.99, multipleOf: 0.01 }
+        systemReserve: { $ref: "#/components/schemas/NodeCapacity" }
+        nodes:
+          type: array
+          maxItems: 200
+          items: { type: string, maxLength: 253 }
+
+    SharedPoolCreate:
+      type: object
+      required: [id, name, allocationOvercommitRatio, systemReserve, nodes]
+      additionalProperties: false
+      properties:
+        id: { $ref: "#/components/schemas/PoolId" }
+        name: { type: string, minLength: 1, maxLength: 80 }
+        allocationOvercommitRatio: { type: number, minimum: 1, maximum: 99.99, multipleOf: 0.01 }
+        systemReserve: { $ref: "#/components/schemas/NodeCapacity" }
+        nodes:
+          type: array
+          maxItems: 200
+          items: { type: string, maxLength: 253 }
+
+    SharedPool:
+      type: object
+      required: [id, clusterId, name, allocationOvercommitRatio, systemReserve, nodes, capacity]
+      properties:
+        id: { type: string }
+        clusterId: { type: string }
+        name: { type: string }
+        allocationOvercommitRatio: { type: number }
+        systemReserve: { $ref: "#/components/schemas/NodeCapacity" }
+        nodes:
+          type: array
+          items: { type: string }
+        capacity:
+          type: object
+          description: "reservable = the nodes' allocatable less systemReserve per node; ceiling = ratio × reservable; allocated: what Shared Workspaces hold"
+          required: [reservable, ceiling, allocated]
+          properties:
+            reservable: { $ref: "#/components/schemas/NodeCapacity" }
+            ceiling: { $ref: "#/components/schemas/NodeCapacity" }
+            allocated: { $ref: "#/components/schemas/NodeCapacity" }
+        operation:
+          description: "Set when the change gave the pool other nodes: the `sharedpool.update` that labels them on the cluster"
+          allOf: [{ $ref: "#/components/schemas/Operation" }]
+
+    PlatformHealth:
+      type: object
+      required: [components, work, clusters]
+      properties:
+        components:
+          type: array
+          items: { $ref: "#/components/schemas/HealthComponent" }
+        work:
+          type: object
+          required: [operationsRunning, operationsNeedingAttention, syncWaiting, requestsWaiting]
+          properties:
+            operationsRunning: { type: integer, description: Pending or Running }
+            operationsNeedingAttention: { type: integer, description: Failed or Blocked }
+            syncWaiting: { type: integer, description: "Group, member and account changes Keycloak does not have yet" }
+            requestsWaiting: { type: integer, description: Organization requests waiting for review }
+        clusters:
+          type: array
+          items: { $ref: "#/components/schemas/HealthCluster" }
+
+    HealthComponent:
+      type: object
+      required: [name, state, detail]
+      properties:
+        name: { type: string }
+        state: { type: string, enum: [ok, warn] }
+        detail: { type: string }
+
+    HealthCluster:
+      type: object
+      required: [id, displayName, status, pools]
+      properties:
+        id: { type: string }
+        displayName: { type: string }
+        status: { type: string, enum: [Registered, Ready, Maintenance, Unavailable] }
+        lastHealthCheck: { type: string, format: date-time }
+        pools:
+          type: array
+          items: { $ref: "#/components/schemas/HealthPool" }
+
+    HealthPool:
+      type: object
+      required: [id, name, allocated, ceiling]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        allocated: { $ref: "#/components/schemas/NodeCapacity" }
+        ceiling: { $ref: "#/components/schemas/NodeCapacity" }
+
+    SharedPoolList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/SharedPool" }
+
+    NetworkPoolCreate:
+      type: object
+      required: [id, cidrs, defaultPrefixLength, allowedPrefixLengths]
+      additionalProperties: false
+      properties:
+        id: { $ref: "#/components/schemas/PoolId" }
+        organizationId: { type: string, maxLength: 64, description: "Absent: a pool any organization's grant may list" }
+        cidrs:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: { type: string, maxLength: 18 }
+        defaultPrefixLength: { type: integer, minimum: 8, maximum: 28 }
+        allowedPrefixLengths:
+          type: array
+          minItems: 1
+          maxItems: 21
+          items: { type: integer, minimum: 8, maximum: 28 }
+
+    NetworkPoolPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        cidrs:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: { type: string, maxLength: 18 }
+        defaultPrefixLength: { type: integer, minimum: 8, maximum: 28 }
+        allowedPrefixLengths:
+          type: array
+          minItems: 1
+          maxItems: 21
+          items: { type: integer, minimum: 8, maximum: 28 }
+
+    NetworkPool:
+      type: object
+      required: [id, clusterId, cidrs, defaultPrefixLength, allowedPrefixLengths]
+      properties:
+        id: { type: string }
+        clusterId: { type: string }
+        organizationId: { type: string }
+        cidrs:
+          type: array
+          items: { type: string }
+        defaultPrefixLength: { type: integer }
+        allowedPrefixLengths:
+          type: array
+          items: { type: integer }
+
+    NetworkPoolList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/NetworkPool" }
+
+    DedicatedNodesInput:
+      type: object
+      required: [nodes]
+      additionalProperties: false
+      properties:
+        nodes:
+          type: array
+          maxItems: 200
+          items:
+            type: object
+            required: [name, systemReserve]
+            additionalProperties: false
+            properties:
+              name: { type: string, maxLength: 253 }
+              systemReserve: { $ref: "#/components/schemas/NodeCapacity" }
+
+    DedicatedNode:
+      type: object
+      required: [id, clusterId, name, allocatable, systemReserve, reservable, reserved, remaining, nodeState, capacityState]
+      properties:
+        id: { type: string }
+        clusterId: { type: string }
+        name: { type: string }
+        allocatable: { $ref: "#/components/schemas/NodeCapacity" }
+        systemReserve: { $ref: "#/components/schemas/NodeCapacity" }
+        reservable: { $ref: "#/components/schemas/NodeCapacity" }
+        reserved: { $ref: "#/components/schemas/NodeCapacity" }
+        remaining: { $ref: "#/components/schemas/NodeCapacity" }
+        nodeState: { type: string, enum: [Ready, NotReady, Cordoned] }
+        capacityState: { type: string, enum: [Available, PartiallyAllocated, FullyAllocated, Overcommitted] }
+
+    DedicatedNodeList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/DedicatedNode" }
+        operations:
+          type: array
+          description: "On a change: a `node.grant` per node given and a `node.revoke` per node taken back, which the cluster follows"
+          items: { $ref: "#/components/schemas/Operation" }
+
+    OrgCluster:
+      type: object
+      description: A cluster as an organization sees it, without the ranges it reserves.
+      required: [id, displayName, status, proxyEndpoint, consoleUrl, appsDomain, grantId, isDefault, sharedPools, dedicatedNodes]
+      properties:
+        id: { type: string }
+        displayName: { type: string }
+        status: { type: string, enum: [Registered, Ready, Maintenance, Unavailable] }
+        proxyEndpoint: { type: string }
+        consoleUrl: { type: string }
+        appsDomain: { type: string }
+        grantId: { type: string }
+        isDefault: { type: boolean, description: The organization's default cluster }
+        sharedPools: { type: integer, description: Shared pools the grant lists }
+        dedicatedNodes: { type: integer, description: Nodes dedicated to the organization there }
+
+    OrgClusterList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/OrgCluster" }
+
+    ComputeOptions:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [mode, available]
+            properties:
+              mode: { type: string, enum: [Shared, Dedicated] }
+              available: { type: boolean }
+              reason: { type: string, description: Why the mode cannot be chosen }
+
+    OrgSharedPool:
+      type: object
+      description: A shared pool as a summary; its nodes are not shown.
+      required: [id, name, nodeCount, capacity]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        nodeCount: { type: integer }
+        capacity:
+          type: object
+          description: "ceiling: what all Workspaces on the pool may reserve; allocated: what they do"
+          required: [ceiling, allocated]
+          properties:
+            ceiling: { $ref: "#/components/schemas/NodeCapacity" }
+            allocated: { $ref: "#/components/schemas/NodeCapacity" }
+
+    OrgSharedPoolList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/OrgSharedPool" }
+
+    OrgDedicatedNode:
+      type: object
+      required: [id, name, nodeState, capacityState, reservable, reserved, remaining, workspaces]
+      properties:
+        id: { type: string, description: The node grant's id }
+        name: { type: string }
+        nodeState: { type: string, enum: [Ready, NotReady, Cordoned] }
+        capacityState: { type: string, enum: [Available, PartiallyAllocated, FullyAllocated, Overcommitted] }
+        reservable: { $ref: "#/components/schemas/NodeCapacity" }
+        reserved: { $ref: "#/components/schemas/NodeCapacity" }
+        remaining: { $ref: "#/components/schemas/NodeCapacity" }
+        workspaces:
+          type: array
+          description: The organization's Workspaces holding a reservation on the node
+          items: { type: string }
+
+    OrgDedicatedNodeList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/OrgDedicatedNode" }
+
+    OrgNetworkPool:
+      type: object
+      required: [id, cidrs, defaultPrefixLength, allowedPrefixLengths, shared]
+      properties:
+        id: { type: string }
+        cidrs:
+          type: array
+          items: { type: string }
+        defaultPrefixLength: { type: integer }
+        allowedPrefixLengths:
+          type: array
+          items: { type: integer }
+        shared: { type: boolean, description: "Any organization's grant may list it; false: the organization's own" }
+
+    NetworkPoolAvailability:
+      type: object
+      required: [id, cidrs, defaultPrefixLength, free, blocks]
+      properties:
+        id: { type: string }
+        cidrs:
+          type: array
+          items: { type: string }
+        defaultPrefixLength: { type: integer }
+        free:
+          type: array
+          description: Free blocks at each allowed prefix length
+          items: { $ref: "#/components/schemas/FreeBlocks" }
+        blocks:
+          type: array
+          description: The organization's own blocks in the pool
+          items: { $ref: "#/components/schemas/NetworkBlock" }
+
+    FreeBlocks:
+      type: object
+      required: [prefixLength, blocks]
+      properties:
+        prefixLength: { type: integer }
+        blocks: { type: integer }
+
+    NetworkBlock:
+      type: object
+      required: [workspace, cidr, state]
+      properties:
+        workspace: { type: string, description: "The Workspace's k8s name" }
+        cidr: { type: string }
+        state: { type: string, enum: [Allocated, Releasing, Quarantined] }
+
+    OrgNetworkPoolList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/OrgNetworkPool" }
+
+    AdminOrganizationCreate:
+      type: object
+      required: [slug, displayName, ownerEmail, entitlement, clusterGrant]
+      additionalProperties: false
+      properties:
+        slug: { type: string, minLength: 3, maxLength: 20 }
+        displayName: { type: string, minLength: 1, maxLength: 80 }
+        description: { type: string, maxLength: 500 }
+        ownerEmail: { type: string, minLength: 3, maxLength: 254, description: Compared lowercase }
+        entitlement: { $ref: "#/components/schemas/Entitlement" }
+        clusterGrant: { $ref: "#/components/schemas/ClusterGrantInput" }
+
+    AdminOrganizationDetail:
+      type: object
+      required: [organization, clusterGrants]
+      properties:
+        organization: { $ref: "#/components/schemas/AdminOrganization" }
+        entitlement: { $ref: "#/components/schemas/Entitlement" }
+        clusterGrants:
+          type: array
+          items: { $ref: "#/components/schemas/ClusterGrant" }
+        dedicatedNodes:
+          type: array
+          description: The nodes the organization holds, on every cluster.
+          items: { $ref: "#/components/schemas/DedicatedNode" }
+        usage: { $ref: "#/components/schemas/OrganizationUsage" }
+
+    AdminUser:
+      type: object
+      required: [id, displayName, status, syncStatus, createdAt]
+      properties:
+        id: { type: string }
+        email: { type: string }
+        displayName: { type: string }
+        status: { type: string, enum: [Active, Disabled] }
+        syncStatus: { $ref: "#/components/schemas/SyncStatus" }
+        createdAt: { type: string, format: date-time }
+
+    AdminUserList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/AdminUser" }
+        nextCursor: { type: string }
 
     ApprovedOrganization:
       type: object

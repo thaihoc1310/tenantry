@@ -17,7 +17,7 @@ import (
 	"github.com/thaihoc1310/tenantry/backend/internal/apperr"
 	"github.com/thaihoc1310/tenantry/backend/internal/audit"
 	"github.com/thaihoc1310/tenantry/backend/internal/id"
-	"github.com/thaihoc1310/tenantry/backend/internal/org"
+	"github.com/thaihoc1310/tenantry/backend/internal/metrics"
 	"github.com/thaihoc1310/tenantry/backend/internal/store"
 )
 
@@ -34,8 +34,11 @@ const (
 // cameFrom lists, for each state, the states an operation may move to it
 // from. Anything else is refused by MoveOperation's WHERE clause.
 var cameFrom = map[State][]State{
-	Running:   {Pending, Failed}, // Failed: a delivery still retrying in the background got through
-	Succeeded: {Running},
+	// Failed: a delivery still retrying in the background got through;
+	// Blocked: a retry or a Platform Admin's force.
+	Running: {Pending, Failed, Blocked},
+	// Blocked: what held a delete went away by itself.
+	Succeeded: {Running, Blocked},
 	Failed:    {Pending, Running},
 	Blocked:   {Running},
 	Pending:   {Failed}, // user retry
@@ -48,12 +51,12 @@ const ApplyFailed = "APPLY_FAILED"
 var (
 	ErrNotFound    = apperr.New(apperr.NotFound, "operation not found")
 	ErrForbidden   = apperr.New(apperr.Forbidden, "requires OrgOwner, OrgAdmin or Platform Admin")
-	ErrNotRetrying = apperr.New(apperr.Conflict, "only a Failed operation can be retried")
+	ErrNotRetrying = apperr.New(apperr.Conflict, "only a Failed or Blocked operation can be retried")
 )
 
 // New describes an operation to start.
 type New struct {
-	OrgID         string
+	OrgID         string // empty for an operation on a cluster itself (sharedpool.update)
 	ResourceType  string // e.g. Workspace
 	ResourceID    string
 	Type          string // e.g. workspace.create
@@ -64,8 +67,11 @@ type New struct {
 // Create starts an operation in Pending.
 func Create(ctx context.Context, q *store.Queries, n New) (store.Operation, error) {
 	arg := store.CreateOperationParams{
-		ID: id.New(id.Operation), OrgID: n.OrgID, ResourceType: n.ResourceType, ResourceID: n.ResourceID,
+		ID: id.New(id.Operation), ResourceType: n.ResourceType, ResourceID: n.ResourceID,
 		Type: n.Type, CorrelationID: n.CorrelationID,
+	}
+	if n.OrgID != "" {
+		arg.OrgID = &n.OrgID
 	}
 	if n.CreatedBy != "" {
 		arg.CreatedBy = &n.CreatedBy
@@ -86,16 +92,29 @@ func Move(ctx context.Context, q *store.Queries, opID string, to State, errCode,
 	if errors.Is(err, pgx.ErrNoRows) {
 		return store.Operation{}, false, nil
 	}
+	if err == nil && op.FinishedAt != nil {
+		metrics.ObserveOperation(op.Type, op.State, op.CreatedAt, *op.FinishedAt)
+	}
 	return op, err == nil, err
 }
 
+// Reapply writes the change of a Failed operation to the outbox again, when
+// every event of it was delivered and the controller reported the failure.
+// It runs in the retry's transaction.
+type Reapply func(ctx context.Context, q *store.Queries, op store.Operation) error
+
 // Service serves operations to users.
 type Service struct {
-	db *pgxpool.Pool
-	q  *store.Queries
+	db      *pgxpool.Pool
+	q       *store.Queries
+	reapply map[string]Reapply // by resource type
 }
 
-func NewService(db *pgxpool.Pool) *Service { return &Service{db: db, q: store.New(db)} }
+// NewService serves operations; reapply says, per resource type (Workspace),
+// how to retry a failure the controller reported.
+func NewService(db *pgxpool.Pool, reapply map[string]Reapply) *Service {
+	return &Service{db: db, q: store.New(db), reapply: reapply}
+}
 
 // Get returns an operation to any member of its organization, and to a
 // Platform Admin for every organization; others get ErrNotFound.
@@ -105,26 +124,43 @@ func (s *Service) Get(ctx context.Context, userID string, platformAdmin bool, op
 }
 
 // Retry puts a Failed operation back to Pending and has its undelivered events
-// sent again at once (OrgOwner, OrgAdmin, or a Platform Admin for any organization).
-//
-// A failure the controller reported has no undelivered event left; the
-// Workspace service will re-enqueue the apply for that case when it exists (M6).
+// sent again at once (OrgOwner, OrgAdmin, or a Platform Admin for any
+// organization). A failure the controller reported has no undelivered event
+// left: the change is written again through the resource type's Reapply.
 func (s *Service) Retry(ctx context.Context, userID string, platformAdmin bool, opID string) (store.Operation, error) {
 	row, err := s.find(ctx, userID, platformAdmin, opID)
 	if err != nil {
 		return store.Operation{}, err
 	}
-	var role org.Role // empty for a Platform Admin who is not a member
+	// The organization roles (org.RoleOwner, org.RoleAdmin), spelled out so
+	// that services below org (reservation) can start operations.
+	var role string // empty for a Platform Admin who is not a member
 	if row.Role != nil {
-		role = org.Role(*row.Role)
+		role = *row.Role
 	}
-	if !platformAdmin && role != org.RoleOwner && role != org.RoleAdmin {
+	if !platformAdmin && role != "OrgOwner" && role != "OrgAdmin" {
 		return store.Operation{}, ErrForbidden
 	}
 
 	var op store.Operation
 	err = store.InTx(ctx, s.db, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
+		// A Blocked delete goes back to Running: the controller tries again
+		// and reports Blocked once more if the object still holds on.
+		if row.Operation.State == string(Blocked) {
+			moved, ok, err := Move(ctx, q, opID, Running, "", "")
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return ErrNotRetrying
+			}
+			op = moved
+			return audit.Record(ctx, q, audit.Event{
+				Actor: userID, OrgID: deref(op.OrgID), Action: audit.OperationRetry, TargetType: "Operation", TargetID: op.ID,
+				Detail: map[string]any{"type": op.Type, "from": "Blocked", "asPlatformAdmin": role == ""},
+			})
+		}
 		moved, ok, err := Move(ctx, q, opID, Pending, "", "")
 		if err != nil {
 			return err
@@ -133,11 +169,17 @@ func (s *Service) Retry(ctx context.Context, userID string, platformAdmin bool, 
 			return ErrNotRetrying
 		}
 		op = moved
-		if _, err := q.ResetOperationEvents(ctx, opID); err != nil {
+		n, err := q.ResetOperationEvents(ctx, opID)
+		if err != nil {
 			return err
 		}
+		if reapply := s.reapply[op.ResourceType]; n == 0 && reapply != nil {
+			if err := reapply(ctx, q, op); err != nil {
+				return err
+			}
+		}
 		return audit.Record(ctx, q, audit.Event{
-			Actor: userID, OrgID: op.OrgID, Action: audit.OperationRetry, TargetType: "Operation", TargetID: op.ID,
+			Actor: userID, OrgID: deref(op.OrgID), Action: audit.OperationRetry, TargetType: "Operation", TargetID: op.ID,
 			// A Platform Admin acting on an organization they are not a member of.
 			Detail: map[string]any{"type": op.Type, "asPlatformAdmin": role == ""},
 		})
@@ -151,4 +193,46 @@ func (s *Service) find(ctx context.Context, userID string, platformAdmin bool, o
 		return row, ErrNotFound
 	}
 	return row, err
+}
+
+// Page is one page of AdminList. NextCursor is empty on the last page.
+type Page struct {
+	Items      []store.Operation
+	NextCursor string
+}
+
+// AdminList returns the operations of every organization and of clusters,
+// newest first; state "" means any (PRODUCT-PLAN §16.5, Platform Admin).
+// attention keeps those a Platform Admin must look at (operations_attention).
+func (s *Service) AdminList(ctx context.Context, state string, attention bool, cursor string, pageSize int) (Page, error) {
+	if pageSize == 0 {
+		pageSize = 50
+	}
+	if pageSize < 1 || pageSize > 200 {
+		return Page{}, apperr.Invalid("limit", "must be between 1 and 200")
+	}
+	arg := store.ListOperationsForAdminParams{PageSize: int32(pageSize + 1), Attention: attention}
+	if state != "" {
+		arg.State = &state
+	}
+	if cursor != "" {
+		arg.Cursor = &cursor
+	}
+	rows, err := s.q.ListOperationsForAdmin(ctx, arg)
+	if err != nil {
+		return Page{}, err
+	}
+	p := Page{Items: rows}
+	if len(rows) > pageSize {
+		p.Items = rows[:pageSize]
+		p.NextCursor = p.Items[pageSize-1].ID
+	}
+	return p, nil
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }

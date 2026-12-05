@@ -34,6 +34,7 @@ type Cluster struct {
 	LastHealthCheck *time.Time
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
+	ReservedCidrs   []netip.Prefix
 }
 
 type ClusterGrantNetworkPool struct {
@@ -44,6 +45,39 @@ type ClusterGrantNetworkPool struct {
 type ClusterGrantSharedPool struct {
 	GrantID string
 	PoolID  string
+}
+
+type ClusterNode struct {
+	ClusterID              string
+	NodeName               string
+	Kind                   string
+	Ready                  bool
+	Schedulable            bool
+	AllocatableCpuMilli    int64
+	AllocatableMemoryBytes int64
+	AllocatablePods        int32
+	SharedPoolID           *string
+	ObservedAt             time.Time
+	CreatedAt              time.Time
+	UpdatedAt              time.Time
+}
+
+type DedicatedNodeGrant struct {
+	ID                       string
+	OrgID                    string
+	ClusterID                string
+	NodeName                 string
+	AllocatableCpuMilli      int64
+	AllocatableMemoryBytes   int64
+	AllocatablePods          int32
+	SystemReserveCpuMilli    int64
+	SystemReserveMemoryBytes int64
+	SystemReservePods        int32
+	NodeState                string
+	CapacityState            string
+	RevokedAt                *time.Time
+	CreatedAt                time.Time
+	UpdatedAt                time.Time
 }
 
 type Group struct {
@@ -100,6 +134,18 @@ type Invitation struct {
 	UpdatedAt  time.Time
 }
 
+type NetworkAllocation struct {
+	ID              string
+	WorkspaceID     string
+	ClusterID       string
+	PoolID          string
+	Cidr            netip.Prefix
+	State           string
+	QuarantineUntil *time.Time
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+}
+
 type NetworkPool struct {
 	ID                   string
 	ClusterID            string
@@ -122,7 +168,7 @@ type OnboardingPolicy struct {
 
 type Operation struct {
 	ID            string
-	OrgID         string
+	OrgID         *string
 	ResourceType  string
 	ResourceID    string
 	Type          string
@@ -135,6 +181,25 @@ type Operation struct {
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
 	FinishedAt    *time.Time
+	Message       string
+}
+
+type OperationsAttention struct {
+	ID            string
+	OrgID         *string
+	ResourceType  string
+	ResourceID    string
+	Type          string
+	State         string
+	Progress      int16
+	ErrorCode     string
+	ErrorMessage  string
+	CorrelationID string
+	CreatedBy     *string
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+	FinishedAt    *time.Time
+	Message       string
 }
 
 type Organization struct {
@@ -224,19 +289,107 @@ type SharedComputePool struct {
 	ClusterID                 string
 	Name                      string
 	AllocationOvercommitRatio pgtype.Numeric
-	SystemReserve             []byte
 	CapacitySnapshot          []byte
 	CreatedAt                 time.Time
 	UpdatedAt                 time.Time
+	SystemReserveCpuMilli     int64
+	SystemReserveMemoryBytes  int64
+	SystemReservePods         int32
 }
 
 type User struct {
+	ID           string
+	Issuer       string
+	Subject      string
+	Email        *string
+	DisplayName  string
+	Status       string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+	SyncStatus   string
+	SyncAttempts int32
+	NextSyncAt   time.Time
+	LastError    string
+}
+
+type Workspace struct {
+	ID                   string
+	OrgID                string
+	ClusterID            string
+	ClusterGrantID       string
+	Slug                 string
+	K8sName              string
+	DisplayName          string
+	State                string
+	RequestsCpuMilli     int64
+	RequestsMemoryBytes  int64
+	LimitsCpuMilli       int64
+	LimitsMemoryBytes    int64
+	Pods                 int32
+	RequestsStorageBytes int64
+	NamespaceQuota       int32
+	ComputeMode          string
+	SharedPoolID         *string
+	DesiredGeneration    int64
+	ObservedGeneration   int64
+	Conditions           []byte
+	DeletedAt            *time.Time
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
+	UsageSnapshot        []byte
+	Cordoned             bool
+	UnschedulablePods    int32
+	UnschedulableMessage string
+	UnschedulableSince   *time.Time
+}
+
+type WorkspaceGroupBinding struct {
+	WorkspaceID string
+	GroupID     string
+	OrgID       string
+	Role        string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
+type WorkspaceNamespace struct {
+	ID                string
+	WorkspaceID       string
+	ClusterID         string
+	Name              string
+	Source            string
+	State             string
+	UsageSnapshot     []byte
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+	UnschedulablePods int32
+}
+
+type WorkspaceNodeReservation struct {
+	ID                  string
+	WorkspaceID         string
+	OrgID               string
+	ClusterID           string
+	NodeGrantID         string
+	ReservedCpuMilli    int64
+	ReservedMemoryBytes int64
+	ReservedPods        int32
+	State               string
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+}
+
+type WorkspaceRoute struct {
 	ID          string
-	Issuer      string
-	Subject     string
-	Email       *string
-	DisplayName string
-	Status      string
+	WorkspaceID string
+	Namespace   string
+	Name        string
+	Hostname    string
+	ServiceName string
+	ServicePort int32
+	State       string
+	Message     string
+	CreatedBy   *string
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 }

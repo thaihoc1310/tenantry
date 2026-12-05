@@ -3,21 +3,35 @@
 package config
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/netip"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/thaihoc1310/tenantry/backend/internal/store"
 )
 
 type Config struct {
-	DatabaseURL string     // DATABASE_URL, required
-	Addr        string     // TENANTRY_ADDR, API listen address; default :8080
-	LogLevel    slog.Level // TENANTRY_LOG_LEVEL: debug, info (default), warn, error
-	LogFormat   string     // TENANTRY_LOG_FORMAT: json (default) or text
+	DatabaseURL string // DATABASE_URL, required
+	Addr        string // TENANTRY_ADDR, API listen address; default :8080
+	// TENANTRY_METRICS_ADDR: where /metrics is served, apart from the API so
+	// no Ingress reaches it; default :9090, "off" serves none.
+	MetricsAddr string
+	// TENANTRY_DB_MAX_CONNS: connections the process may hold to PostgreSQL;
+	// 0 (unset) lets the process choose (Pool).
+	DBMaxConns int32
+	LogLevel   slog.Level // TENANTRY_LOG_LEVEL: debug, info (default), warn, error
+	LogFormat  string     // TENANTRY_LOG_FORMAT: json (default) or text
 	// TENANTRY_TRUSTED_PROXIES: comma-separated CIDRs or addresses of the
 	// proxies in front of the API (Traefik), whose X-Forwarded-For names the
 	// client. Empty: the header is never believed.
@@ -37,6 +51,23 @@ func Load() (Config, error) {
 	}
 	if c.Addr == "" {
 		c.Addr = ":8080"
+	}
+	if v := os.Getenv("TENANTRY_DB_MAX_CONNS"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 2 || n > 90 {
+			errs = append(errs, fmt.Errorf("TENANTRY_DB_MAX_CONNS=%q: want a number from 2 to 90", v))
+		}
+		c.DBMaxConns = int32(n)
+	}
+	switch c.MetricsAddr = os.Getenv("TENANTRY_METRICS_ADDR"); c.MetricsAddr {
+	case "":
+		c.MetricsAddr = ":9090"
+	case "off":
+		c.MetricsAddr = ""
+	default:
+		if _, _, err := net.SplitHostPort(c.MetricsAddr); err != nil {
+			errs = append(errs, fmt.Errorf("TENANTRY_METRICS_ADDR=%q: want host:port such as :9090, or off", c.MetricsAddr))
+		}
 	}
 	if v := os.Getenv("TENANTRY_LOG_LEVEL"); v != "" {
 		if err := c.LogLevel.UnmarshalText([]byte(v)); err != nil {
@@ -180,4 +211,68 @@ func LoadKeycloakSync() (KeycloakSync, error) {
 		errs = append(errs, errors.New("TENANTRY_KEYCLOAK_CLIENT_SECRET is required"))
 	}
 	return k, errors.Join(errs...)
+}
+
+// Provisioning configures the provisioning loop (IMPLEMENTATION-PLAN §5.1).
+type Provisioning struct {
+	// TENANTRY_CLUSTER_ID: the cluster this worker's credential reaches; it
+	// delivers that cluster's events only.
+	ClusterID string
+	// KUBECONFIG: outside the cluster only (dev); in it, the ServiceAccount.
+	Kubeconfig string
+	// TENANTRY_OPERATION_TIMEOUT: how long a delivered operation may wait for
+	// the controller before it is Failed; default 10m (§12, decision 8).
+	OperationTimeout time.Duration
+}
+
+// LoadProvisioning reads Provisioning and reports every invalid variable at once.
+func LoadProvisioning() (Provisioning, error) {
+	p := Provisioning{
+		ClusterID:        os.Getenv("TENANTRY_CLUSTER_ID"),
+		Kubeconfig:       os.Getenv("KUBECONFIG"),
+		OperationTimeout: 10 * time.Minute,
+	}
+	var errs []error
+	if p.ClusterID == "" {
+		errs = append(errs, errors.New("TENANTRY_CLUSTER_ID is required"))
+	}
+	if v := os.Getenv("TENANTRY_OPERATION_TIMEOUT"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < time.Minute {
+			errs = append(errs, fmt.Errorf("TENANTRY_OPERATION_TIMEOUT=%q: want a duration of 1m or more, e.g. 10m", v))
+		}
+		p.OperationTimeout = d
+	}
+	return p, errors.Join(errs...)
+}
+
+// Pool opens the process's PostgreSQL pool with an explicit size: the
+// TENANTRY_DB_MAX_CONNS, or fallback (pgxpool's own default follows the
+// node's CPUs, which says nothing about a Pod). It pings the database, so a
+// wrong DATABASE_URL fails at start.
+//
+// acquireWait > 0 bounds how long a caller waits for a free connection
+// (store.AcquireDeadline): the API's requests fail with 503 SERVICE_BUSY
+// rather than hang behind a drained pool. The workers wait as long as their
+// own contexts allow.
+func (c Config) Pool(ctx context.Context, fallback int32, acquireWait time.Duration) (*pgxpool.Pool, error) {
+	cfg, err := pgxpool.ParseConfig(c.DatabaseURL)
+	if err != nil {
+		return nil, fmt.Errorf("DATABASE_URL: %w", err)
+	}
+	if acquireWait > 0 {
+		cfg.ConnConfig.Tracer = store.AcquireDeadline{Wait: acquireWait}
+	}
+	cfg.MaxConns = fallback
+	if c.DBMaxConns > 0 {
+		cfg.MaxConns = c.DBMaxConns
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err == nil {
+		err = pool.Ping(ctx)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("database unreachable: %w", err)
+	}
+	return pool, nil
 }

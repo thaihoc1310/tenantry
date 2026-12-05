@@ -20,16 +20,25 @@ import (
 
 	"github.com/thaihoc1310/tenantry/backend/internal/apperr"
 	"github.com/thaihoc1310/tenantry/backend/internal/auth"
+	"github.com/thaihoc1310/tenantry/backend/internal/health"
 	"github.com/thaihoc1310/tenantry/backend/internal/httpapi/oapi"
 	"github.com/thaihoc1310/tenantry/backend/internal/operation"
 	"github.com/thaihoc1310/tenantry/backend/internal/org"
+	"github.com/thaihoc1310/tenantry/backend/internal/reservation"
 	"github.com/thaihoc1310/tenantry/backend/internal/store"
+	"github.com/thaihoc1310/tenantry/backend/internal/user"
+	"github.com/thaihoc1310/tenantry/backend/internal/workspace"
 )
 
 type server struct {
-	orgs      *org.Service
-	ops       *operation.Service
-	publicURL string // the portal origin, for links handed out (invitations)
+	orgs       *org.Service
+	users      *user.Service
+	clusters   *reservation.Service
+	ops        *operation.Service
+	workspaces *workspace.Service
+	health     *health.Service
+	publicURL  string // the portal origin, for links handed out (invitations)
+	issuer     string // the Keycloak realm, for kubeconfigs
 }
 
 // Register mounts every /api/v1 operation and the browser login endpoints
@@ -39,7 +48,12 @@ func Register(r chi.Router, db *pgxpool.Pool, a *auth.Service, trustedProxies []
 	badRequest := func(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, r, apperr.New(apperr.Validation, err.Error()))
 	}
-	api := oapi.NewStrictHandlerWithOptions(server{orgs: org.NewService(db), ops: operation.NewService(db), publicURL: publicURL(a)}, nil, oapi.StrictHTTPServerOptions{
+	orgs := org.NewService(db)
+	srv := server{
+		orgs: orgs, users: user.NewService(db), clusters: reservation.NewService(db), ops: operation.NewService(db, map[string]operation.Reapply{"Workspace": workspace.Reapply}),
+		workspaces: workspace.NewService(db, orgs), health: health.NewService(db), publicURL: publicURL(a), issuer: issuer(a),
+	}
+	api := oapi.NewStrictHandlerWithOptions(srv, nil, oapi.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: badRequest,
 		// Handlers return errors as-is; writeError turns them into responses.
 		ResponseErrorHandlerFunc: writeError,
@@ -79,6 +93,13 @@ func publicURL(a *auth.Service) string {
 		return ""
 	}
 	return a.PublicURL()
+}
+
+func issuer(a *auth.Service) string {
+	if a == nil {
+		return ""
+	}
+	return a.Issuer()
 }
 
 // timeNow is time.Now; one place to read the clock in handlers.
@@ -230,6 +251,9 @@ func toOperation(op store.Operation) oapi.Operation {
 	if op.ErrorCode != "" {
 		o.ErrorCode, o.ErrorMessage = &op.ErrorCode, &op.ErrorMessage
 	}
+	if op.Message != "" {
+		o.Message = &op.Message
+	}
 	return o
 }
 
@@ -252,3 +276,10 @@ type principal struct {
 func requestID(ctx context.Context) string { s, _ := ctx.Value(requestIDKey).(string); return s }
 func caller(ctx context.Context) principal { p, _ := ctx.Value(principalKey).(principal); return p }
 func userID(ctx context.Context) string    { return caller(ctx).user.ID }
+
+func (s server) DeleteOrganization(ctx context.Context, req oapi.DeleteOrganizationRequestObject) (oapi.DeleteOrganizationResponseObject, error) {
+	if err := s.orgs.Delete(ctx, userID(ctx), req.OrgId); err != nil {
+		return nil, err
+	}
+	return oapi.DeleteOrganization204Response{}, nil
+}

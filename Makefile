@@ -65,8 +65,32 @@ run-worker: ## Run the worker loops locally (outbox events are only logged; no c
 	cd $(BACKEND) && go run ./cmd/tenantry-worker --loops=$(WORKER_LOOPS)
 
 .PHONY: e2e
+.PHONY: demo-preflight demo-reset demo-clean-e2e demo-purge-test-data
+demo-preflight: ## Is the lab ready for the defence demo? Read only; VERIFY=1 also runs cluster-verify (deploy/demo)
+	deploy/demo/preflight.py $(if $(VERIFY),--verify)
+demo-reset: ## Back to before the demo: removes the organization acme only; prints the plan unless CONFIRM=acme (deploy/demo)
+	deploy/demo/reset.py $(if $(CONFIRM),--confirm $(CONFIRM))
+demo-clean-e2e: ## Rejects pending e2e*/optest* requests and removes the grants of e2e*/optest* orgs; prints the plan unless CONFIRM=e2e (deploy/demo)
+	deploy/demo/clean-e2e.py $(if $(CONFIRM),--confirm $(CONFIRM))
+demo-purge-test-data: ## Hard purge of e2e*/optest* orgs and accounts (DB, Keycloak); lists cluster leftovers; a plan unless CONFIRM=e2e (deploy/demo)
+	deploy/demo/purge.py $(if $(CONFIRM),--confirm $(CONFIRM))
+
 e2e: ## End-to-end tests of the portal on the lab (signs up test accounts e2e*; E2E_SLOW=1 adds the 5-minute refresh test)
 	deploy/cluster/e2e.sh
+
+.PHONY: load-test load-test-check bench-a1 bench-f1 bench-f2
+load-test: ## Load on the platform API with k6 (ADR-0021): LOAD=dry (1 VU, 30 s) or LOAD=full (10->100 VUs, ~16 min, after a probe of the network path); web/e2e/load.spec.ts
+	@test "$(LOAD)" = dry -o "$(LOAD)" = full || { echo "set LOAD=dry or LOAD=full"; exit 2; }
+	LOAD=$(LOAD) deploy/cluster/e2e.sh load.spec.ts
+bench-a1: ## Benchmark A1: BENCH_N Shared Workspaces one at a time, run on BENCH_RUNNER (ssh) next to the cluster; needs BENCH_APISERVER, BENCH_OUT (web/e2e/bench.spec.ts)
+	BENCH=a1 deploy/cluster/e2e.sh bench.spec.ts
+bench-f1: ## Benchmark F1: test/load/api.js at BENCH_LEVELS of VUs, k6 on BENCH_RUNNER, BENCH_REPS times; the API at 1 replica; needs BENCH_OUT (web/e2e/bench.spec.ts)
+	BENCH=f1 deploy/cluster/e2e.sh bench.spec.ts
+bench-f2: ## Benchmark F2: as bench-f1 with the API at 2 replicas (set with helm before)
+	BENCH=f2 deploy/cluster/e2e.sh bench.spec.ts
+load-test-check: ## Offline check of test/load/api.js against a stand-in API (docker, no lab), and of a1.py's condition timing
+	test/load/mock.py
+	python3 test/load/test_a1.py
 
 .PHONY: keycloak-live-test
 keycloak-live-test: ## Check the Keycloak client against the lab's Keycloak, as tenantry-sync (after make deploy)
@@ -90,7 +114,7 @@ CHART_LINT_SET := --set database.existingSecret=lint --set api.auth.existingSecr
 IMAGE ?= tenantry/backend:dev
 WEB_LINT_SET := --set ingress.host=portal.example.com --set ingress.clusterIssuer=lint
 image: ## Build the backend and portal images (make deploy builds and loads them itself)
-	docker build -f deploy/Dockerfile.backend -t $(IMAGE) $(BACKEND)
+	docker build -f deploy/Dockerfile.backend -t $(IMAGE) $(ROOT)
 	docker build -f deploy/Dockerfile.web -t tenantry/web:dev $(WEB)
 chart-lint: ## Lint and render the charts
 	helm lint deploy/charts/tenantry-backend $(CHART_LINT_SET)
@@ -99,13 +123,18 @@ chart-lint: ## Lint and render the charts
 	helm template tenantry deploy/charts/tenantry-backend $(CHART_LINT_SET) | python3 -c 'import sys; \
 		docs = [d for d in sys.stdin.read().split("\n---") if "tenantry-keycloak-sync" in d]; \
 		sys.exit(None if len(docs) == 1 and "name: tenantry-worker-groupsync" in docs[0] else "only tenantry-worker-groupsync may get the Keycloak sync secret")'
+	@# The provisioning worker may touch the tenantry.io CRs and nothing else (architecture/06 §7).
+	helm template tenantry deploy/charts/tenantry-backend $(CHART_LINT_SET) | python3 -c 'import sys, yaml; \
+		rules = [r for d in yaml.safe_load_all(sys.stdin) if d and d["kind"] == "ClusterRole" for r in d["rules"]]; \
+		assert rules and all(r["apiGroups"] == ["tenantry.io"] and "*" not in r["verbs"] and not any("/" in x or x == "*" for x in r["resources"]) for r in rules), \
+			"the backend ClusterRole reaches beyond the tenantry.io CRs"'
 	helm template tenantry deploy/charts/tenantry-backend $(CHART_LINT_SET) --set seed.enabled=true \
 		--set seed.proxyEndpoint=https://kube.example.com --set seed.consoleURL=https://console.example.com --set seed.appsDomain=apps.example.com >/dev/null
 	helm lint deploy/charts/tenantry-web $(WEB_LINT_SET)
 	helm template tenantry-web deploy/charts/tenantry-web $(WEB_LINT_SET) >/dev/null
 
 .PHONY: generate build fmt fmt-check vet lint test
-generate: ## Regenerate code from openapi/tenantry.v1.yaml, Go and TypeScript (commit the result)
+generate: operator-generate ## Regenerate code: the operator's CRDs, then the backend and TypeScript from openapi/tenantry.v1.yaml (commit the result)
 	cd $(BACKEND) && go generate ./...
 	cd $(WEB) && npm run --silent generate
 build: ## Build every backend binary into bin/

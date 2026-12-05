@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/thaihoc1310/tenantry/backend/internal/backoff"
+	"github.com/thaihoc1310/tenantry/backend/internal/metrics"
 	"github.com/thaihoc1310/tenantry/backend/internal/store"
 )
 
@@ -65,15 +66,50 @@ func (w *Worker) Run(ctx context.Context) {
 	}
 }
 
-// RunOnce syncs one batch of groups, then one of memberships, and returns
-// the larger batch size. Only database errors are returned.
+// RunOnce syncs one batch of groups, then one of memberships, then one of
+// accounts, and returns the largest batch size. Only database errors are returned.
 func (w *Worker) RunOnce(ctx context.Context) (int, error) {
 	groups, err := w.syncGroups(ctx)
 	if err != nil {
 		return groups, err
 	}
 	members, err := w.syncMembers(ctx)
-	return max(groups, members), err
+	if err != nil {
+		return max(groups, members), err
+	}
+	users, err := w.syncUsers(ctx)
+	return max(groups, members, users), err
+}
+
+// syncUsers sets the enabled flag of accounts a Platform Admin disabled or
+// enabled (02-data-model §2). The Keycloak user id is the subject.
+func (w *Worker) syncUsers(ctx context.Context) (int, error) {
+	n := 0
+	err := pgx.BeginFunc(ctx, w.db, func(tx pgx.Tx) error {
+		q := w.q.WithTx(tx)
+		rows, err := q.ClaimDueUsers(ctx, BatchSize)
+		if err != nil {
+			return err
+		}
+		n = len(rows)
+		for _, u := range rows {
+			if kerr := w.kc.SetUserEnabled(ctx, u.Subject, u.Status == "Active"); kerr != nil {
+				metrics.SyncFailures.WithLabelValues("user").Inc()
+				w.log.Warn("user sync failed", "user_id", u.ID, "attempts", u.SyncAttempts+1, "err", kerr)
+				err = q.MarkUserFailed(ctx, store.MarkUserFailedParams{
+					ID: u.ID, LastError: truncate(kerr.Error()), RetryInSeconds: backoff.After(u.SyncAttempts + 1).Seconds(),
+				})
+			} else {
+				err = q.MarkUserSynced(ctx, u.ID)
+				w.log.Info("user synced", "user_id", u.ID, "status", u.Status)
+			}
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return n, err
 }
 
 // syncGroups claims due groups and holds their row locks until it has
@@ -91,6 +127,7 @@ func (w *Worker) syncGroups(ctx context.Context) (int, error) {
 			kcID, kerr := w.reconcileGroup(ctx, g)
 			switch {
 			case kerr != nil:
+				metrics.SyncFailures.WithLabelValues("group").Inc()
 				w.log.Warn("group sync failed", "group_id", g.ID, "attempts", g.SyncAttempts+1, "err", kerr)
 				err = q.MarkGroupFailed(ctx, store.MarkGroupFailedParams{
 					ID: g.ID, LastError: truncate(kerr.Error()), RetryInSeconds: backoff.After(g.SyncAttempts + 1).Seconds(),
@@ -143,9 +180,10 @@ func (w *Worker) syncMembers(ctx context.Context) (int, error) {
 		}
 		n = len(rows)
 		for _, m := range rows {
-			kerr := w.reconcileMember(ctx, m)
+			kerr := w.reconcileMember(ctx, q, m)
 			switch {
 			case kerr != nil:
+				metrics.SyncFailures.WithLabelValues("member").Inc()
 				w.log.Warn("group member sync failed", "group_id", m.GroupID, "user_id", m.UserID, "attempts", m.SyncAttempts+1, "err", kerr)
 				err = q.MarkMemberFailed(ctx, store.MarkMemberFailedParams{
 					GroupID: m.GroupID, UserID: m.UserID, LastError: truncate(kerr.Error()),
@@ -171,7 +209,7 @@ func (w *Worker) syncMembers(ctx context.Context) (int, error) {
 // nobody out: Keycloak runs the group mapper again on every refresh, so the
 // next token of the portal, Headlamp or kubelogin no longer names the group
 // (architecture/06 §5).
-func (w *Worker) reconcileMember(ctx context.Context, m store.ClaimDueMembersRow) error {
+func (w *Worker) reconcileMember(ctx context.Context, q *store.Queries, m store.ClaimDueMembersRow) error {
 	user, group := m.Subject, *m.KeycloakGroupID // ClaimDueMembers only returns synced groups
 	if m.DeletedAt == nil {
 		if err := w.kc.AddMember(ctx, user, group); err != nil {
@@ -180,12 +218,20 @@ func (w *Worker) reconcileMember(ctx context.Context, m store.ClaimDueMembersRow
 	} else if err := w.kc.RemoveMember(ctx, user, group); err != nil {
 		return err
 	}
-	return w.syncTenantUsers(ctx, m.UserID, user)
+	return w.syncTenantUsers(ctx, q, m.UserID, user)
 }
 
 // syncTenantUsers puts the person in TenantUsers while they have a Workspace
-// binding through a live group, and takes them out otherwise (§9.3).
-func (w *Worker) syncTenantUsers(ctx context.Context, userID, kcUser string) error {
+// binding through a live group, and takes them out otherwise (§9.3). Every
+// transaction that changes the set of bindings (create or delete a
+// Workspace, PUT/DELETE a binding) sets the group_members of the groups
+// concerned back to Pending, so this runs again for each person
+// (IMPLEMENTATION-PLAN §5.2).
+func (w *Worker) syncTenantUsers(ctx context.Context, q *store.Queries, userID, kcUser string) error {
+	bound, err := q.UserHasWorkspaceBinding(ctx, userID)
+	if err != nil {
+		return err
+	}
 	if w.tenantUsers == "" {
 		id, err := w.kc.EnsureGroup(ctx, TenantUsers)
 		if err != nil {
@@ -193,8 +239,7 @@ func (w *Worker) syncTenantUsers(ctx context.Context, userID, kcUser string) err
 		}
 		w.tenantUsers = id
 	}
-	var err error
-	if userHasBindings(userID) {
+	if bound {
 		err = w.kc.AddMember(ctx, kcUser, w.tenantUsers)
 	} else {
 		err = w.kc.RemoveMember(ctx, kcUser, w.tenantUsers)
@@ -204,15 +249,6 @@ func (w *Worker) syncTenantUsers(ctx context.Context, userID, kcUser string) err
 	}
 	return err
 }
-
-// userHasBindings will read workspace_group_bindings.
-//
-// ponytail: always false until the bindings table exists (M6). Then it
-// queries it, and every transaction that changes the set of bindings (create
-// or delete a Workspace, PUT/DELETE a binding, delete a group) sets the
-// group_members of the affected groups back to Pending, so this worker
-// recomputes TenantUsers for each person (IMPLEMENTATION-PLAN §5.2).
-func userHasBindings(string) bool { return false }
 
 // truncate keeps last_error short, without cutting a character in two
 // (PostgreSQL refuses invalid UTF-8).

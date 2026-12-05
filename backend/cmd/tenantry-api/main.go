@@ -19,6 +19,7 @@ import (
 	"github.com/thaihoc1310/tenantry/backend/internal/auth"
 	"github.com/thaihoc1310/tenantry/backend/internal/config"
 	"github.com/thaihoc1310/tenantry/backend/internal/httpapi"
+	"github.com/thaihoc1310/tenantry/backend/internal/metrics"
 )
 
 func main() {
@@ -39,16 +40,14 @@ func run() error {
 	log := cfg.Logger()
 	slog.SetDefault(log)
 
-	// pgxpool connects lazily; Ping makes a wrong DATABASE_URL fail at start
-	// instead of on the first request.
-	pool, err := pgxpool.New(context.Background(), cfg.DatabaseURL)
-	if err == nil {
-		err = pool.Ping(context.Background())
-	}
+	// Pinged at start, so a wrong DATABASE_URL fails at once. 20 of PostgreSQL's 100: room for two API replicas, the workers,
+	// migrations and an operator's psql. A request waits at most 5 seconds for a connection, then gets 503 SERVICE_BUSY.
+	pool, err := cfg.Pool(context.Background(), 20, 5*time.Second)
 	if err != nil {
-		return fmt.Errorf("database unreachable: %w", err)
+		return err
 	}
 	defer pool.Close()
+	metrics.RegisterPool(pool)
 
 	authn, err := auth.New(pool, authCfg)
 	if err != nil {
@@ -72,6 +71,8 @@ func run() error {
 	// in-flight requests on every rollout.
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
+
+	go metrics.Serve(ctx, cfg.MetricsAddr, log)
 
 	serveErr := make(chan error, 1)
 	go func() {
@@ -99,7 +100,7 @@ const maxBodyBytes = 1 << 20
 
 func routes(db *pgxpool.Pool, a *auth.Service, trustedProxies []netip.Prefix, log *slog.Logger) http.Handler {
 	r := chi.NewRouter()
-	r.Use(httpapi.WithRequestID, httpapi.LogRequests(log), httpapi.Recover)
+	r.Use(metrics.HTTP, httpapi.SecurityHeaders, httpapi.WithRequestID, httpapi.LogRequests(log), httpapi.Recover)
 	// Liveness: the process answers. It never touches the database, so an
 	// outage of PostgreSQL does not make Kubernetes restart every API pod.
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {

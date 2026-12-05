@@ -42,8 +42,11 @@
 30. **Trạng thái Cluster đặt tay ở MVP**, kể cả `Registered → Ready`; duyệt Organization và tạo grant cần Cluster `Ready` (5.2.1, 6.1).
 31. **Cấp dedicated node**: node không còn Pod tenant nào, kể cả Pod Shared của chính Organization; quy trình bớt khỏi pool → drain → uncordon → cấp (6.3).
 32. **Kịch bản demo thống nhất số liệu và chạy được trên lab 4 node**: Solar Shared 2 CPU/4Gi (limits 4/8Gi); node dedicated là `wk3` rút khỏi shared pool (reservable 2,5 CPU), Water 1 + Green 1, Workspace thứ ba 1 CPU bị từ chối (5.4, 6.3, 28).
-33. **Quota của Workspace là một quota chung cho mọi Namespace** (`Tenant.spec.resourceQuotas` scope `Tenant`), không chia trước theo Namespace; chấp nhận giới hạn tạo Pod đồng thời có thể vượt nhẹ (5.4).
+33. **Quota của Workspace là một quota chung cho mọi Namespace** (`Tenant.spec.rules[].quota[]`, Capsule sinh `GlobalResourceQuota` và chặn ở admission), không chia trước theo Namespace; đã đo trên lab là không vượt trần kể cả khi tạo Pod đồng thời (5.4).
 34. **Gỡ user khỏi group không còn logout user trên Keycloak**: Keycloak chạy lại group mapper khi refresh (đã kiểm ở M4), nên token kế tiếp đã mất group; bỏ logout để user không bị đăng xuất khỏi mọi nơi (9.3; thay cho điểm 3).
+35. **Annotation của Namespace giữ bằng metadata managed của Capsule, không dùng `forbiddenAnnotations`**: đã thử trên lab, `forbiddenAnnotations` từ chối cả annotation Capsule tự gắn nên Namespace Dedicated không tạo được. Namespace Shared có `defaultTolerations` rỗng và whitelist chỉ gồm các taint `node.kubernetes.io/*`; `ComputeReady` của Shared chỉ cần pool có node Ready; node dedicated bị cordon vẫn giữ label/taint (6.4, 7.3, 18).
+36. **Pod chỉ được tạo khi Namespace đã có NetworkPolicy baseline** (VAP `tenantry-tenant-network-ready`): replication tới Namespace mới trễ 4–14s, đo ở M9; xóa IPPool đếm địa chỉ trong IPAMBlock vì Calico không serve WorkloadEndpoint, `:force` không bỏ qua bước này (7.4, 17.4).
+37. **Capsule Proxy bật gate `ProxyClusterScoped`**: bản mặc định để tenant đọc được Node của pool (gồm IP nội bộ và image của tenant khác), đo ở M11, đã báo projectcapsule/capsule-proxy#1158; sau khi bật, Node/StorageClass/PV qua Proxy rỗng hoặc 403, portal hiển thị node và allow-list StorageClass. Namespace hiện ra cho Developer/Viewer qua `ProxySetting` do operator tạo; synthetic verification bằng SA probe 0 quyền (17.1 bước 14).
 
 ### v0.6 → v0.7
 
@@ -204,7 +207,7 @@ Workspace không phải một cluster riêng. Các workload cần CRD/operator c
 | Node placement | Tenant node selector + `PodNodeSelector` |
 | Pod CIDR | Calico IPPool riêng cho Solar/Water |
 | Network isolation | NetworkPolicy chỉ cho traffic cùng tenant và DNS |
-| Resource budget | Capsule `Tenant.spec.resourceQuotas` scope `Tenant` (một quota chung cho Workspace, 5.4) |
+| Resource budget | Capsule `Tenant.spec.rules[].quota[]` → `GlobalResourceQuota` (một quota chung cho Workspace, 5.4) |
 | Workload guardrail | Registry, QoS, Service type, metadata lock |
 | Monitoring | Prometheus/Grafana cho Capsule và Proxy |
 | Verification | Bash test RBAC, node, CIDR, network và policy |
@@ -465,12 +468,12 @@ namespaceQuota: 3
 
 Controller trong Cluster render thành:
 
-- **một quota chung cho mọi Namespace của Workspace**: `Tenant.spec.resourceQuotas` với `scope: Tenant`, `hard` = allocation của Workspace (requests/limits CPU/RAM, `pods`, `requests.storage`). Capsule tạo ResourceQuota trong từng Namespace, cộng usage của mọi Namespace và hạ `hard` của các ResourceQuota đó khi tổng chạm trần, nên Namespace nào cũng dùng được phần đang trống, dù tạo bằng portal, `kubectl` hay Headlamp (4.5): Capsule áp quota cho mọi Namespace của Tenant ngay khi Namespace xuất hiện, platform không phải làm gì thêm. Không chia trước theo Namespace, để không có tài nguyên nằm không;
+- **một quota chung cho mọi Namespace của Workspace**: `Tenant.spec.rules[].quota[]` của Capsule 0.15, `hard` = allocation của Workspace (requests/limits CPU/RAM, `pods`, `requests.storage`). Capsule sinh một `GlobalResourceQuota` cho Tenant và kiểm ở webhook lúc admission trên tổng của mọi Namespace, nên Namespace nào cũng dùng được phần đang trống, dù tạo bằng portal, `kubectl` hay Headlamp (4.5): Capsule áp quota cho mọi Namespace của Tenant ngay khi Namespace xuất hiện, platform không phải làm gì thêm. Không chia trước theo Namespace, để không có tài nguyên nằm không;
 - LimitRange mặc định;
 - object-count ResourceQuota nếu cần;
-- Capsule Namespace quota (`namespaceQuota`).
+- Capsule Namespace quota (`namespaceQuota`). Giới hạn đã biết (đo trên lab ở M7): Capsule đếm theo `status.size` của Tenant, cập nhật trễ khoảng 1 giây, nên hai Namespace tạo cách nhau chưa tới 1 giây có thể cùng lọt (lab: 4 trên quota 3); sau đó thì chặn đúng. Platform không chặn thêm được ở phía operator.
 
-Giới hạn đã biết của quota chung: Capsule chỉnh `hard` bằng controller chứ không chặn ở webhook, nên Pod tạo **đồng thời** ở hai Namespace có thể cùng lọt và tổng vượt trần một chút (Capsule tự ghi nhận điều này). Với Shared, đó vẫn nằm trong tinh thần soft allocation. Với Dedicated, phần vượt có thể lấn vào capacity đã giữ cho Workspace khác trên cùng node (kube-scheduler vẫn không xếp quá allocatable của node); ghi vào known limitations của luận văn. Capsule gọi cơ chế này là cách cũ và khuyến nghị ResourcePool/ResourcePoolClaim, nhưng claim chia trước theo Namespace và không sửa được khi đang dùng. M7 phải kiểm trên Capsule 0.15.x của lab rằng `scope: Tenant` còn chạy; nếu không, phương án dự phòng là ResourcePool chia đều theo `namespaceQuota` (cách lab cũ đã chạy).
+Chọn cơ chế này sau khi đo trên Capsule 0.15.2 của lab (Tenant hard `requests.cpu: 1`, hai Namespace, bắn đồng thời 12 Pod 300m, đúng ra chỉ 3 Pod được vào): `rules[].quota` cho đúng 3 Pod ở cả 3 lần chạy, Pod thứ tư bị webhook từ chối với message nêu rõ `hard`, `projected` và `exceededBy`; còn `spec.resourceQuotas` scope `Tenant` (cách cũ, đã deprecated) chỉnh `hard` bằng controller sau khi Pod đã vào nên lọt 5–6 Pod, vượt trần 50–80%. Vì vậy quota chung không còn giới hạn "tạo đồng thời thì vượt", và cam kết giữ chỗ cứng của Dedicated (6.3) đứng được.
 
 Không cho giảm quota xuống dưới usage/reservation hiện tại. Với Dedicated mode, allocation cũng không được vượt remaining reservable capacity của node đã chọn. Phía Admin, giảm ClusterGrant theo quy tắc ở 5.5.
 
@@ -673,7 +676,7 @@ workspaces.tenantry.io/ws-01jxyz=true
 Capsule Tenant dùng selector membership này. Vị trí Pod được ép bằng hai admission plugin có sẵn của kube-apiserver (bật từ M1), cấu hình qua annotation Namespace mà tenant không sửa được:
 
 - `PodNodeSelector` trộn selector của Namespace vào mọi Pod, và kubelet kiểm lại `nodeSelector` khi nhận Pod, nên kể cả Pod tự đặt `spec.nodeName` cũng không chạy được ngoài pool/node của Workspace. Selector với key khác không bị từ chối, Pod chỉ nằm `Pending`;
-- `PodTolerationRestriction` (annotation `defaultTolerations` + `tolerationsWhitelist`, whitelist gồm các taint `node.kubernetes.io/*`) inject toleration của Organization vào Namespace Dedicated (từ M8) và từ chối toleration ngoài whitelist, kể cả toleration của Organization khác;
+- `PodTolerationRestriction` (annotation `defaultTolerations` + `tolerationsWhitelist`, whitelist gồm các taint `node.kubernetes.io/*`) inject toleration của Organization vào Namespace Dedicated (từ M8) và từ chối toleration ngoài whitelist, kể cả toleration của Organization khác; Namespace Shared có `defaultTolerations` rỗng, whitelist chỉ các taint `node.kubernetes.io/*`;
 - label/taint `tenantry.io/*` và `workspaces.tenantry.io/*` trên Node chỉ ServiceAccount `tenantry-operator` được đổi (ValidatingAdmissionPolicy, M8);
 - system/control-plane node không mang label pool hay membership nên không Pod tenant nào khớp selector.
 
@@ -709,6 +712,8 @@ NetworkPool luôn thuộc một Cluster; `organizationId` là tùy chọn. Pool 
 
 Khi Platform Admin tạo hoặc sửa NetworkPool, CIDR của nó không được overlap `reserved_cidrs` của Cluster (Pod CIDR/pool mặc định của Calico, Service CIDR, Node CIDR; lab: `192.168.0.0/16`, `10.96.0.0/12`) và các NetworkPool khác của cùng Cluster. Nhờ vậy allocation nằm trong pool thì tự động không đụng các dải đó.
 
+NetworkPool chỉ nhận IPv4; `allowedPrefixLengths` phải nằm giữa prefix dài nhất trong `cidrs` của pool và `/28`. Onboarding policy chỉ được trỏ tới NetworkPool dùng chung (không có `org_id`).
+
 Thêm CIDR vào một pool (`PATCH .../network-pools/{poolId}`) chỉ là sửa DB với cùng kiểm tra overlap; không đụng Cluster, vì Calico IPPool được tạo riêng cho từng Workspace lúc cấp CIDR, và kube-proxy nhận Pod theo interface chứ không theo dải (7.3). Workspace mới lấy `/24` trống ở bất kỳ CIDR nào của pool; Workspace đang chạy giữ nguyên CIDR của nó. Gỡ một CIDR khỏi pool chỉ được khi không còn allocation nào (kể cả `Quarantined`) nằm trong dải đó.
 
 Mỗi Cluster nên có supernet riêng, ví dụ Cluster A dùng `10.240.0.0/16` (pool chung `onboarding-pod-network` là `10.240.0.0/18`, pool riêng lấy các `/18` tiếp theo như `10.240.64.0/18`), Cluster B (Phase 2) dùng `10.241.0.0/16`. Đồ án không cung cấp cross-cluster Pod/Service routing; workload ở hai Cluster giao tiếp qua endpoint/Ingress thông thường nếu cần.
@@ -742,7 +747,7 @@ Mỗi Workspace có một Calico IPPool:
 - Shared mode dùng node selector của shared pool đã chọn;
 - Dedicated mode dùng selector theo immutable Workspace ID trên node đã chọn;
 - Namespace của Workspace có annotation chọn đúng pool;
-- Capsule cấm tenant sửa annotation của Namespace: `namespaceOptions.forbiddenAnnotations` của Tenant phủ `cni.projectcalico.org/*` và `scheduler.alpha.kubernetes.io/{node-selector,defaultTolerations,tolerationsWhitelist}`;
+- Capsule giữ annotation của Namespace: `cni.projectcalico.org/ipv4pools` và ba annotation `scheduler.alpha.kubernetes.io/{node-selector,defaultTolerations,tolerationsWhitelist}` là metadata managed trong `Tenant.spec.rules[]` (tenant sửa thì Capsule đặt lại), `cni.projectcalico.org/ipv6pools` bị rule deny metadata;
 - Pod không được tự chọn IP: ValidatingAdmissionPolicy `tenantry-tenant-pod-network` (chart operator, M9) từ chối Pod của tenant trong Namespace tenant mang annotation `cni.projectcalico.org/ipv4pools`, `ipv6pools`, `ipAddrs`, `ipAddrsNoIpam` hoặc `floatingIPs`.
 
 Một shared pool có thể được nhiều IPPool cùng chọn. Namespace annotation quyết định Pod của Workspace lấy IP từ pool nào. IPPool chỉ tồn tại trong Cluster chứa Workspace.
@@ -762,7 +767,7 @@ Mỗi Namespace được replicate policy:
 - deny truy cập metadata endpoint;
 - không tin label mà tenant có thể tự sửa.
 
-Baseline này có từ M9 (cùng IPPool). Workspace tạo ở M6–M8 chưa có CIDR riêng và chưa được cô lập mạng.
+Baseline này có từ M9 (cùng IPPool). Workspace tạo ở M6–M8 chưa có CIDR riêng và chưa được cô lập mạng. Pod chỉ được tạo khi Namespace đã có `tenant-default-deny` (VAP `tenantry-tenant-network-ready`), nên Namespace mới, kể cả tạo bằng kubectl, không có khoảng Pod chạy chưa cô lập.
 
 Test bắt buộc:
 
@@ -804,7 +809,8 @@ Route:
 - **được thao tác**: như Namespace — OrgOwner, OrgAdmin và member của group giữ role `TenantOwner` tại Workspace; Developer/Viewer chỉ xem;
 - tối đa 20 Route mỗi Workspace;
 - khai báo qua `PlatformWorkspace.spec.routes`, controller dựng Ingress và báo về `status.routes` (cùng mô hình với Namespace, mục 4.5);
-- Namespace bị xóa thì Route trong đó bị xóa theo.
+- Namespace bị xóa thì Route trong đó bị xóa theo;
+- như đã làm (M11): Route có `id`, `namespace`, `name`, `hostname`, `url`, `service`, `port`, `state` (`Desired` | `Creating` | `Active` | `Deleting`), `message` (lý do chưa sẵn sàng, từ `status.routes[].message`), `createdAt`; `POST` nhận `{namespace, name, service, port}`, chỉ khi Namespace `Active`; mã lỗi `ROUTE_QUOTA_EXCEEDED`, `ROUTE_HOSTNAME_TAKEN`.
 
 Giới hạn:
 
@@ -948,7 +954,7 @@ PostgreSQL là source of truth cho Organization group. Một sync worker dùng K
 
 Ngoài Organization group, worker quản lý một platform group `tenantry:tenant-users`. User có ít nhất một Workspace binding (qua một group còn sống, tới một Workspace chưa `Deleting`/`Deleted`) được thêm vào group này; khi mất binding cuối cùng thì bị remove. Membership của group này được tính lại cả khi **binding** đổi, không chỉ khi membership đổi: mọi transaction thay đổi tập binding (tạo/xóa Workspace, `PUT`/`DELETE` binding, xóa group) đặt `sync_status = 'Pending'` cho mọi `group_members` còn sống của các group bị ảnh hưởng, để Group Sync tính lại cho từng user. Sau prefix của Kubernetes, Capsule nhận diện group là `oidc:tenantry:tenant-users`. Đây là bản động của group `projectcapsule.dev` đang được hard-code trong lab.
 
-Capsule user gồm đúng hai subject: group `oidc:tenantry:tenant-users` (người dùng) và group ServiceAccount của operator (`system:serviceaccounts:<namespace của operator>`). ServiceAccount của operator được render làm owner của mọi Tenant để tạo được các Namespace trong `spec.namespaces` — Capsule chỉ cho owner đồng thời là Capsule user tạo Namespace của Tenant (đã kiểm chứng trên Capsule 0.13.10 ở lab cũ, kiểm lại với 0.15.x ở M6). Quyền của người dùng vẫn đến từ Owner group của Workspace; platform group này không tự cấp quyền vào bất kỳ Tenant nào.
+Capsule user gồm đúng hai subject: group `oidc:tenantry:tenant-users` (người dùng) và group ServiceAccount của operator (`system:serviceaccounts:tenantry-operator`; namespace `tenantry-operator` chỉ chứa operator, vì mọi ServiceAccount trong đó đều thành Capsule user). ServiceAccount của operator được render làm owner của mọi Tenant để tạo được các Namespace trong `spec.namespaces` — Capsule chỉ cho owner đồng thời là Capsule user tạo Namespace của Tenant (đã kiểm chứng trên Capsule 0.13.10 ở lab cũ, kiểm lại với 0.15.x ở M6). Quyền của người dùng vẫn đến từ Owner group của Workspace; platform group này không tự cấp quyền vào bất kỳ Tenant nào.
 
 Group claim chỉ có hiệu lực với token mới. Kubernetes tự kiểm tra JWT signature/expiry và không gọi ngược Keycloak cho từng request, vì vậy gỡ group trên Keycloak **không vô hiệu ngay token đã phát hành**. Contract thu hồi quyền:
 
@@ -1063,8 +1069,7 @@ Mỗi Cluster có endpoint riêng. Capsule Proxy xác thực bearer token, filte
 
 File tải từ portal chứa:
 
-- proxy server URL;
-- CA data;
+- proxy server URL (không kèm CA data: kube-a dùng cert Let's Encrypt được tin sẵn);
 - context name;
 - OIDC exec credential plugin config;
 - Workspace ID chỉ để đặt context/UX, authorization vẫn do token/RBAC.
@@ -1317,8 +1322,13 @@ status:
     - {name: acme-solar-frontend, source: portal, usage: {requests.cpu: 500m, requests.memory: 1Gi, pods: 4}}
     - {name: acme-solar-backend, source: portal, usage: {requests.cpu: 300m, requests.memory: 512Mi, pods: 2}}
     - {name: acme-solar-scratch, source: kubectl, usage: {}}
+    # unschedulablePods: 2 trên entry có Pod không xếp được (bỏ qua khi 0)
+  scheduling:                      # chỉ có khi có Pod không xếp được; nil khi 0. Không đổi phase/conditions: Workspace vẫn Ready
+    unschedulablePods: 2           # Pod có PodScheduled=False reason Unschedulable, mọi Namespace của Tenant
+    message: "0/4 nodes are available: 2 Insufficient cpu, ..."   # lời scheduler trên Pod chờ lâu nhất
+    since: "2026-11-24T03:10:00Z"  # lastTransitionTime của PodScheduled trên Pod đó
   routes:
-    - {name: web, namespace: acme-solar-frontend, ready: true}
+    - {name: web, namespace: acme-solar-frontend, ready: true, message: ""}   # message: lý do khi ready=false, portal hiện nguyên văn
 ```
 
 Customer không được truy cập CRD này. `PlatformWorkspace` là resource cluster-scoped. Quy ước tên Namespace: `spec.namespaces` và body tạo Workspace/Namespace chỉ chứa hậu tố (`frontend`); `namespacesToDelete`, `status.namespaces`, `routes[].namespace`, cột `workspace_namespaces.name` và `{name}` trong đường dẫn API dùng tên đầy đủ (`acme-solar-frontend`).
@@ -1427,10 +1437,10 @@ POST   /api/v1/organizations/{orgId}/workspaces:validate
 POST   /api/v1/organizations/{orgId}/workspaces
 GET    /api/v1/organizations/{orgId}/workspaces
 GET    /api/v1/workspaces/{workspaceId}
-PATCH  /api/v1/workspaces/{workspaceId}
-DELETE /api/v1/workspaces/{workspaceId}
-POST   /api/v1/workspaces/{workspaceId}:cordon          # M7, OrgOwner/OrgAdmin
-POST   /api/v1/workspaces/{workspaceId}:uncordon        # M7, OrgOwner/OrgAdmin
+PATCH  /api/v1/workspaces/{workspaceId}                 # M7, resources thay cả quota; 200 khi không đổi, 202 kèm Operation workspace.update
+DELETE /api/v1/workspaces/{workspaceId}?confirmName=    # M7, confirmName phải khớp tên Workspace
+POST   /api/v1/workspaces/{workspaceId}:cordon          # M7, OrgOwner/OrgAdmin; 200 khi đã cordon, 202 kèm Operation
+POST   /api/v1/workspaces/{workspaceId}:uncordon        # M7, OrgOwner/OrgAdmin; tương tự
 GET    /api/v1/workspaces/{workspaceId}/operations      # M7, lịch sử Operation của Workspace
 
 GET    /api/v1/workspaces/{workspaceId}/bindings
@@ -1443,7 +1453,7 @@ DELETE /api/v1/workspaces/{workspaceId}/namespaces/{name}
 GET    /api/v1/workspaces/{workspaceId}/routes
 POST   /api/v1/workspaces/{workspaceId}/routes
 DELETE /api/v1/workspaces/{workspaceId}/routes/{routeId}
-GET    /api/v1/workspaces/{workspaceId}/usage
+GET    /api/v1/workspaces/{workspaceId}/usage           # M7, items[{resource, used, limit}] + usage từng Namespace
 GET    /api/v1/workspaces/{workspaceId}/kubeconfig
 GET    /api/v1/workspaces/{workspaceId}/console-link
 ```
@@ -1490,9 +1500,9 @@ Với Dedicated mode, API coi `requestsCpu`/`requestsMemory`/`pods` là phần c
 
 ```text
 GET    /api/v1/operations/{operationId}
-GET    /api/v1/operations/{operationId}/events     # M7, SSE, cùng payload với GET operation; portal fallback poll 2s
+GET    /api/v1/operations/{operationId}/events     # M7, SSE event `operation` (cùng payload với GET operation), keepalive 15s, đóng khi Succeeded/Failed/Blocked hoặc sau 10 phút; portal fallback poll 2s
 POST   /api/v1/operations/{operationId}:retry      # nhận Operation Failed hoặc Blocked; OrgOwner/OrgAdmin/Platform Admin
-POST   /api/v1/operations/{operationId}:force      # chỉ Platform Admin: bỏ qua finalizer/PVC kẹt khi delete
+POST   /api/v1/operations/{operationId}:force      # chỉ Platform Admin: thôi chờ Namespace/Tenant kẹt khi delete (vẫn chờ IPAM sạch); trả Operation Running, audit operation.force
 
 GET    /api/v1/admin/organizations                 # ?status=Pending cho hàng đợi duyệt
 GET    /api/v1/admin/organizations/{orgId}         # M5, entitlement + ClusterGrant + usage (cùng số với /usage)
@@ -1500,16 +1510,20 @@ POST   /api/v1/admin/organizations/{orgId}:approve # kèm entitlement + ClusterG
 POST   /api/v1/admin/organizations/{orgId}:reject  # kèm lý do → review_note
 POST   /api/v1/admin/organizations                 # tạo Org cho khách: slug, owner (email/user), entitlement, ClusterGrant ban đầu; owner phải đã đăng nhập portal ít nhất một lần, chưa thì 422 OWNER_USER_NOT_FOUND (không có lời mời làm Owner)
 PUT    /api/v1/admin/organizations/{orgId}/entitlement
+DELETE /api/v1/admin/organizations/{orgId}         # xóa Organization Active và rỗng thay Owner; cùng kiểm tra và hệ quả như DELETE của Owner (409 ORGANIZATION_NOT_EMPTY kèm deletableAfter, 409 ORG_NOT_ACTIVE với yêu cầu Pending/Rejected); xóa lại org đã Deleted trả 204, chỉ một audit organization.delete (actor = admin)
+GET    /api/v1/admin/users?q=                      # M5, tìm user theo email/tên cho màn disable/enable
 POST   /api/v1/admin/users/{userId}:disable        # M5, users.status=Disabled + xóa phiên; Group Sync tắt account trên Keycloak
 POST   /api/v1/admin/users/{userId}:enable         # M5
-GET    /api/v1/admin/operations                    # M5, ?state=; Operation của mọi Organization và của Cluster
+GET    /api/v1/admin/operations                    # M5, ?state=; Operation của mọi Organization và của Cluster; ?attention=true chỉ trả Operation Failed/Blocked chưa có Operation mới hơn trên cùng đối tượng và đối tượng còn sống (view `operations_attention`, migration 0017; cũng là số `operationsNeedingAttention` của Health)
+GET    /api/v1/admin/health                        # M6, từ DB: backlog outbox và group sync, lỗi sync gần nhất (sức khỏe Keycloak), status và last_health_check từng Cluster (cảnh báo khi quá 2 phút)
 GET    /api/v1/admin/clusters
 POST   /api/v1/admin/clusters
 PATCH  /api/v1/admin/clusters/{clusterId}          # gồm trạng thái, kể cả Registered → Ready (đặt tay trong MVP)
+DELETE /api/v1/admin/clusters/{clusterId}          # xóa cluster đăng ký nhầm: chỉ khi còn Registered và không gì tham chiếu (grant, pool, node, node grant, policy, Workspace, outbox); 409 kèm status hoặc số tham chiếu; xóa lại trả 204 (audit cluster.delete)
 GET    /api/v1/admin/onboarding-policy             # M5
 PUT    /api/v1/admin/onboarding-policy
 GET    /api/v1/admin/cluster-grants                # M5, mọi grant của mọi Organization
-PUT    /api/v1/admin/organizations/{orgId}/cluster-grants/{clusterId}
+PUT    /api/v1/admin/organizations/{orgId}/cluster-grants/{clusterId}   # upsert: tạo 201 (cần Cluster Ready), sửa 200 (luật 5.5); clusterId trong body phải trùng path
 DELETE /api/v1/admin/organizations/{orgId}/cluster-grants/{clusterId}
 PUT    /api/v1/admin/organizations/{orgId}/cluster-grants/{clusterId}/dedicated-nodes   # M5 chỉ ghi DB; từ M6 trả Operation node.grant/node.revoke; từ M8 operator kiểm node rồi mới gắn label/taint
 GET    /api/v1/admin/clusters/{clusterId}/nodes                       # danh sách node operator báo về: tự do, thuộc pool nào, dedicated cho ai
@@ -1538,7 +1552,9 @@ API mutation trả operation ID nếu có Kubernetes reconciliation. Error có s
 - `CLUSTER_GRANT_QUOTA_EXCEEDED` — vượt quota của ClusterGrant; `details.resource` (`requestsCpu`, `limitsMemory`, `pods`, `storage`, `workspaces`, `namespaces`…), `details.limit`, `details.allocated`, `details.requested`;
 - `ENTITLEMENT_EXCEEDED` — vượt global entitlement; `details.limit` = `maxMembers` | `maxGroups` | `maxWorkspacesTotal`;
 - `ENTITLEMENT_BELOW_USAGE` — Admin hạ entitlement dưới số đang dùng hoặc `maxGroups` < 3;
-- `CLUSTER_GRANT_BELOW_ALLOCATION`;
+- `CLUSTER_GRANT_BELOW_ALLOCATION` — kể cả gỡ shared pool còn Workspace khỏi grant (`details.sharedPoolId`);
+- `WORKSPACE_QUOTA_BELOW_USAGE` — resize dưới usage, hoặc `namespaceQuota` dưới số Namespace đang có;
+- `ORGANIZATION_NOT_EMPTY` — xóa Organization còn Workspace hoặc dedicated node: `details.workspaces` (chưa `Deleted`), `details.dedicatedNodes`, `details.quarantinedWorkspaces` và `details.deletableAfter` (RFC3339, lúc quarantine cuối cùng hết); message chỉ nêu việc còn phải làm (xóa Workspace, nhờ Admin thu hồi node, hoặc đợi tới giờ đó);
 - `ORG_NOT_ACTIVE`;
 - `CLUSTER_NOT_GRANTED`;
 - `CLUSTER_NOT_READY`;
@@ -1551,6 +1567,8 @@ API mutation trả operation ID nếu có Kubernetes reconciliation. Error có s
 - `LAST_OWNER_BINDING`;
 - `GROUP_SYNC_PENDING`;
 - `WORKSPACE_NOT_READY`.
+
+Các mã giới hạn và capacity trên đều `409`. Xung đột không có mã riêng trả `409 CONFLICT` kèm `details`: xóa grant còn Workspace và thu hồi node còn reservation (`details.workspaces`), tạo Namespace vượt `namespaceQuota` (`details.limit=namespaceQuota`), xóa group còn binding (`details.workspaceIds`). Operation do worker đặt `error_code`: `APPLY_FAILED`, `RECONCILE_FAILED`, `RECONCILE_DEGRADED`, `RECONCILE_TIMEOUT`, `BLOCKED_BY_FINALIZER`.
 
 ## 17. Workspace state machine
 
@@ -1575,7 +1593,7 @@ Mọi bước 1–10 chạy trong transaction của request, đã giành `Idempo
 11. provisioning worker apply PlatformWorkspace CR vào Cluster;
 12. controller cấu hình node nếu Dedicated và tạo Capsule Tenant (kèm quota chung), IPPool, RBAC, policy (mỗi phần có từ milestone của nó, xem 25);
 13. đợi mọi Condition áp dụng được chuyển True; Condition của sub-reconciler chưa xây ở milestone hiện tại thì không set và không bắt buộc (`architecture/04-state-machines.md` mục 1.2);
-14. chạy synthetic verification trong đúng Cluster (từ M11);
+14. chạy synthetic verification trong đúng Cluster (từ M11): operator gọi Capsule Proxy bằng token ngắn hạn của SA probe 0 quyền, tối đa 5 phút một lần (30s khi lỗi); Proxy hỏng thì `ProxyAccessReady=False` và Workspace `Degraded`;
 15. chuyển Workspace `Ready`;
 16. portal bật kubeconfig/Headlamp link.
 
@@ -1616,8 +1634,8 @@ Chính sách dữ liệu: **delete là xóa ngay và xóa hết**, gồm Namespa
 4. gỡ owners của Tenant và các RoleBinding Developer/Viewer — tenant mất quyền trước khi dữ liệu bị xóa;
 5. bỏ `cordoned` trên Tenant nếu đang bật (ở lab cũ, cordon của Capsule chặn cả lệnh ghi của controller; kiểm lại trên Capsule 0.15.x ở M6);
 6. xóa mọi Namespace của Tenant (cả nguồn portal và kubectl) và đợi chúng biến mất; PVC bị xóa theo Namespace. Kẹt quá ngưỡng thì condition `Deleting=False` reason `BlockedByFinalizer` kèm object đang giữ, Operation `Blocked`; OrgOwner/OrgAdmin chỉ có thể chờ hoặc `:retry`, **chỉ Platform Admin được `:force`** (xóa finalizer) và hành động này được audit;
-7. xóa TenantResource và Tenant một cách tường minh rồi đợi xong — owner reference chỉ là lưới an toàn;
-8. (từ M9) IPPool: đợi không còn WorkloadEndpoint và không còn địa chỉ nào đang dùng trong CIDR, xóa IPPool qua API `projectcalico.org/v3`, đợi các IPAMBlock của nó biến mất;
+7. xóa GlobalTenantResource và Tenant một cách tường minh rồi đợi xong — owner reference chỉ là lưới an toàn;
+8. (từ M9) IPPool: đợi không còn địa chỉ nào đang cấp trong các IPAMBlock thuộc CIDR (`:force` không bỏ qua bước này), xóa IPPool qua API `projectcalico.org/v3`, đợi các IPAMBlock của nó biến mất;
 9. (Dedicated, từ M8) gỡ membership label `workspaces.tenantry.io/<ws-id>` khỏi node; giữ label/taint Organization và label của Workspace khác;
 10. gỡ finalizer, CR biến mất;
 11. worker thấy CR mất, trong một transaction: NodeReservation `Released` (remaining của node tăng lại), NetworkAllocation `Quarantined` (từ M9), Workspace `Deleted`, Operation `Succeeded`, audit. Phần giữ chỗ trên ClusterGrant tự giảm vì Workspace `Deleted` không còn nằm trong `SUM`;
@@ -1630,20 +1648,20 @@ Không silently force-delete PVC/finalizer từ phía user.
 | Platform object | Kubernetes/Capsule output | Từ |
 |---|---|---|
 | Workspace | Capsule Tenant | M6 |
-| Capsule users | CapsuleConfiguration `users` = group `oidc:tenantry:tenant-users` + group `system:serviceaccounts:<namespace của operator>` | M6 |
+| Capsule users | CapsuleConfiguration `users` = group `oidc:tenantry:tenant-users` + group `system:serviceaccounts:tenantry-operator` | M6 |
 | Owner binding | Capsule owner group/TenantOwner mapping; ServiceAccount của operator cũng là owner của mọi Tenant để tạo được Namespace trong `spec.namespaces` | M6 |
 | Developer binding | additional RoleBinding → custom developer ClusterRole | M6 |
 | Viewer binding | additional RoleBinding → custom viewer ClusterRole | M6 |
 | RoleBinding do tenant tự tạo | ValidatingAdmissionPolicy `tenantry-tenant-rolebinding-subjects`: với caller `oidc:`, mọi subject phải là group `oidc:org_<ULID của Organization sở hữu Tenant>:...` hoặc ServiceAccount trong Namespace có tiền tố `<tên Tenant>-`; nhờ vậy contract thu hồi quyền (9.3) đứng vững | M11 |
-| Resource allocation | Quota chung `Tenant.spec.resourceQuotas` scope `Tenant` + LimitRange/quota policy (sub-reconciler `policy`, 5.4) | M7 |
+| Resource allocation | Quota chung `Tenant.spec.rules[].quota[]` + LimitRange/quota policy (sub-reconciler `policy`, 5.4) | M7 |
 | Dedicated Guaranteed QoS | LimitRange mỗi Namespace: `default` = `defaultRequest` và `maxLimitRequestRatio: {cpu: 1, memory: 1}` cho Container | M8 |
 | Namespace quota | `Tenant.spec.namespaceOptions.quota` | M6 |
 | Cluster selection | CR chỉ được apply vào đúng Cluster đó | M6 |
 | Shared pool membership | CRD phụ `PlatformSharedPool` → operator gắn/gỡ label node `tenantry.io/compute-pool=<pool-id>` theo `spec.nodes` (trước M6: script `deploy/cluster/10-nodes.sh` gắn tạm) | M6 |
 | Shared compute | Tenant nodeSelector tới shared pool (annotation `PodNodeSelector` trên Namespace) | M8 |
 | Dedicated node selection | NodeReservation + org label/taint (`PlatformNodeGrant`) + Workspace membership label + Namespace annotation `PodNodeSelector` và `PodTolerationRestriction` (`defaultTolerations`, `tolerationsWhitelist` gồm cả `node.kubernetes.io/*`); VAP chỉ cho SA `tenantry-operator` đổi label/taint `tenantry.io/*`, `workspaces.tenantry.io/*` trên Node | M8 |
-| NetworkAllocation | Calico IPPool + Namespace annotation qua `Tenant.namespaceOptions.additionalMetadata`; `forbiddenAnnotations` của Tenant cấm `cni.projectcalico.org/*` và `scheduler.alpha.kubernetes.io/{node-selector,defaultTolerations,tolerationsWhitelist}`; VAP `tenantry-tenant-pod-network` chặn Pod của tenant mang annotation Calico (`ipv4pools`, `ipv6pools`, `ipAddrs`, `ipAddrsNoIpam`, `floatingIPs`) | M9 |
-| Network baseline | TenantResource NetworkPolicy, thuộc sub-reconciler `network` | M9 |
+| NetworkAllocation | Calico IPPool (`blockSize` = max(26, prefix)); annotation Calico và scheduler của Namespace là metadata managed trong `Tenant.spec.rules[]`, `ipv6pools` bị deny; NetworkPolicy baseline qua `GlobalTenantResource`; VAP `tenantry-tenant-pod-network` chặn Pod của tenant mang annotation Calico (`ipv4pools`, `ipv6pools`, `ipAddrs`, `ipAddrsNoIpam`, `floatingIPs`); VAP `tenantry-tenant-network-ready` chặn tạo Pod khi Namespace chưa có `tenant-default-deny` | M9 |
+| Network baseline | GlobalTenantResource NetworkPolicy, thuộc sub-reconciler `network` | M9 |
 | Storage allow-list | Capsule StorageClass allowed list (`Tenant.spec.storageClasses.allowed`) | M6 |
 | Route (`spec.routes`) | Ingress do controller dựng trong Namespace của tenant; ValidatingAdmissionPolicy `tenantry-tenant-ingress-lockdown` chặn Ingress và tài nguyên cert-manager **chỉ với caller `oidc:`** (namespace controller và garbage collector vẫn xóa được Ingress khi xóa Namespace) | M11 |
 | Ingress TLS | một `Certificate` wildcard của apps domain trong namespace ingress, làm cert mặc định của Traefik | M1 |
@@ -1777,7 +1795,7 @@ Không chỉ làm happy-path UI.
 - Headlamp ServiceAccount không có workload permission;
 - custom Developer/Viewer role;
 - RoleBinding do tenant tạo chỉ được trỏ tới group của chính Organization hoặc ServiceAccount của chính Tenant (VAP, mục 18);
-- Pod Security baseline/restricted;
+- Pod Security: `enforce=baseline`, `warn` và `audit` ở `restricted`;
 - cấm privileged, hostPath, hostNetwork, hostPID/IPC và unsafe capability;
 - trusted registry allow-list;
 - requests/limits và object quota;
@@ -1838,6 +1856,14 @@ Không chỉ làm happy-path UI.
 - policy denial count;
 - shared/dedicated node capacity theo Cluster;
 - (Phase 2) Cluster heartbeat/agent version/status.
+
+Như đã làm (M12): mỗi Deployment có Service metrics riêng (HTTP, port 9090, `/metrics`, không đi qua Ingress); operator phục vụ metrics qua HTTPS có authn/authz (`tenantry-operator-metrics:8443`, ClusterRole `tenantry-operator-metrics-reader`). Tên metric:
+- API: `tenantry_api_requests_total{route,method,code}`, `tenantry_api_request_duration_seconds{route,method}` (không tính SSE), `tenantry_api_logins_total{result}`, `tenantry_operation_duration_seconds{type,state}`;
+- Provisioning worker: `tenantry_outbox_deliveries_total{type,result}`, `tenantry_outbox_pending_events{cluster}`, `tenantry_outbox_oldest_pending_seconds{cluster}` (queue lag), `tenantry_network_pool_free_blocks{pool,prefix_length}`, `tenantry_operation_duration_seconds{type="workspace.create"}` (provision duration);
+- Group Sync worker: `tenantry_groupsync_pending{kind}`, `tenantry_groupsync_oldest_pending_seconds{kind}` (sync lag), `tenantry_groupsync_failures_total{kind}`;
+- Operator: `tenantry_workspaces{phase}`, `tenantry_workspace_provision_seconds`, `tenantry_routes{ready}`, `tenantry_shared_pool_ready_nodes`/`allocatable`, `tenantry_workspace_ip_used`/`capacity`, `tenantry_proxy_probes_total{result}` và metric reconcile của controller-runtime.
+
+Prometheus server (retention 24h, không PVC) và Grafana nhẹ chạy trên system pool, namespace `observability`, không Ingress (port-forward); dashboard ở `deploy/observability/`.
 
 ### 21.3 Audit events
 
@@ -2035,7 +2061,7 @@ Các con số là target để đo trong đồ án, không phải SLA thương m
 - controller restart giữa provisioning;
 - Keycloak tạm lỗi khi group sync;
 - kube-apiserver tạm lỗi sau DB commit;
-- delete bị PVC finalizer;
+- delete bị giữ bởi Pod kẹt (trong Namespace tenant, Capsule tự gỡ finalizer của PVC), và `:force` khi Pod còn kẹt;
 - operation retry không duplicate resource.
 
 ### 24.6 Performance/overhead report
