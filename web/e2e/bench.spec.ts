@@ -19,12 +19,25 @@
 //
 // The runner must resolve the portal's name to the cluster's LAN address
 // itself (/etc/hosts), or the requests go out to the public address and back.
+//
+// The Workspaces take /BENCH_PREFIX_LENGTH blocks from onboarding-pod-network,
+// which allows /24 only outside a run: the spec allows the length for the run
+// and puts the pool's lengths back afterwards, whatever the outcome.
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { expect, test } from '@playwright/test'
+import { type Browser, expect, type Page, test } from '@playwright/test'
 import { loadOrganization, postgres, serverQuantiles } from './loadkit'
-import { cleanupAfterAll, kubectl, kubectlIn, onCleanup, workspaceOrganization } from './support'
+import {
+  adminPassword,
+  api,
+  cleanupAfterAll,
+  kubectl,
+  kubectlIn,
+  logIn,
+  onCleanup,
+  workspaceOrganization,
+} from './support'
 
 const repo = path.resolve(process.cwd(), '..') // e2e.sh runs Playwright in web/
 const env = (name: string) => {
@@ -34,6 +47,43 @@ const env = (name: string) => {
 }
 
 cleanupAfterAll()
+
+const podNetwork = '/admin/clusters/cluster-a/network-pools/onboarding-pod-network'
+
+// allowPrefix lets onboarding-pod-network hand out /prefix blocks until the
+// cleanup, which restores the lengths it allowed before (blocks given meanwhile
+// stay: lengths only bind blocks given later). It fails before any Workspace
+// is made if the pool still does not allow /prefix.
+async function allowPrefix(browser: Browser, prefix: number) {
+  const allowed = async (admin: Page) => {
+    const r = await api(admin, 'GET', '/admin/clusters/cluster-a/network-pools')
+    expect(r.status, JSON.stringify(r.body)).toBe(200)
+    const pool = r.body.items.find((p: { id: string }) => p.id === 'onboarding-pod-network')
+    expect(pool, 'network pool onboarding-pod-network').toBeTruthy()
+    return pool.allowedPrefixLengths as number[]
+  }
+  const admin = await logIn(browser, 'admin', adminPassword(), '/admin/organizations')
+  const before = await allowed(admin)
+  if (!before.includes(prefix)) {
+    onCleanup(`onboarding-pod-network back to /${before.join(', /')}`, async () => {
+      // A fresh session: the run may outlast the first one.
+      const again = await logIn(browser, 'admin', adminPassword(), '/admin/organizations')
+      const r = await api(again, 'PATCH', podNetwork, { allowedPrefixLengths: before })
+      expect(r.status, JSON.stringify(r.body)).toBe(200)
+      await again.context().close()
+    })
+    const lengths = [...before, prefix].sort((a, b) => a - b)
+    const r = await api(admin, 'PATCH', podNetwork, { allowedPrefixLengths: lengths })
+    expect(r.status, JSON.stringify(r.body)).toBe(200)
+    console.log(`A1: onboarding-pod-network allows /${lengths.join(', /')} for the run (was /${before.join(', /')})`)
+  }
+  const now = await allowed(admin)
+  await admin.context().close()
+  expect(
+    now,
+    `onboarding-pod-network must allow /${prefix} (BENCH_PREFIX_LENGTH) or the run stops at its first Workspace`,
+  ).toContain(prefix)
+}
 
 test('A1: Shared Workspaces one at a time, timed on the runner', async ({ browser }) => {
   test.skip(process.env.BENCH !== 'a1', 'set BENCH=a1 (make bench-a1)')
@@ -46,6 +96,7 @@ test('A1: Shared Workspaces one at a time, timed on the runner', async ({ browse
   expect(existsSync(out), `${out} exists already`).toBe(false)
   const n = Number(process.env.BENCH_N ?? 40)
   const portal = test.info().project.use.baseURL!.replace(/\/$/, '')
+  await allowPrefix(browser, Number(process.env.BENCH_PREFIX_LENGTH ?? 26))
 
   const ssh = (cmd: string, input = '') =>
     execFileSync('ssh', ['-o', 'BatchMode=yes', runner, cmd], {
