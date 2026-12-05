@@ -66,6 +66,25 @@ func waitOperations(s *session, code int, raw []byte) {
 	}
 }
 
+// poolNodes are the nodes of shared-general, by the admin API.
+func poolNodes(t *testing.T, adm *session) []string {
+	t.Helper()
+	var pools struct {
+		Items []struct {
+			ID    string   `json:"id"`
+			Nodes []string `json:"nodes"`
+		} `json:"items"`
+	}
+	adm.api(t, http.MethodGet, "/admin/clusters/cluster-a/shared-pools", nil, &pools, 200)
+	for _, p := range pools.Items {
+		if p.ID == "shared-general" {
+			return p.Nodes
+		}
+	}
+	t.Fatal("no shared pool shared-general")
+	return nil
+}
+
 // setPoolNodes gives shared-general the nodes nodes() returns, through the
 // admin API, and waits for it; for the scenario and its cleanup alike.
 func setPoolNodes(adm *session, nodes func([]string) []string) error {

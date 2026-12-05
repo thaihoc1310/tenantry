@@ -9,12 +9,11 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 )
-
-const dedicatedNode = "fdp-k8s-wk3"
 
 // cleanups run in reverse order at the end, each bounded, whatever failed:
 // registered right after what they undo is made.
@@ -228,108 +227,124 @@ func TestPersonas(t *testing.T) {
 		t.Errorf("Bob makes a Namespace on the portal: %d, want 403", code)
 	}
 
-	step(t, "The Platform Admin raises the grant, takes wk3 out of the shared pool and gives it to the Organization")
-	raiseGrant(t, adm, org.ID)
-	c.add("give wk3 back to shared-general", func() { setPoolNodes(adm, func(n []string) []string { return appendMissing(n, dedicatedNode) }) })
-	c.add("take wk3 back from the Organization", func() {
-		code, raw := adm.call(http.MethodPut, "/admin/organizations/"+org.ID+"/cluster-grants/cluster-a/dedicated-nodes", map[string]any{"nodes": []any{}})
-		waitOperations(adm, code, raw)
-	})
-	if err := setPoolNodes(adm, func(n []string) []string { return without(n, dedicatedNode) }); err != nil {
-		t.Fatal(err)
-	}
-	// Out of the pool, wk3 still runs the Pods it had (Solar's app among
-	// them): the Platform Admin drains it, then uncordons it, before the
-	// grant, which wants a clean node (PRODUCT-PLAN §24.3).
-	c.add("uncordon wk3", func() { _, _ = admin(t, "", "uncordon", dedicatedNode) })
-	if out, err := admin(t, "", "drain", dedicatedNode, "--ignore-daemonsets", "--delete-emptydir-data", "--timeout=4m"); err != nil {
-		t.Fatalf("drain %s: %s", dedicatedNode, out)
-	}
-	mustAdmin(t, "uncordon", dedicatedNode)
-	t.Logf("%s drained and uncordoned", dedicatedNode)
-	var give struct {
-		Items      []struct{ ID string }
-		Operations []struct{ ID string }
-	}
-	adm.api(t, http.MethodPut, "/admin/organizations/"+org.ID+"/cluster-grants/cluster-a/dedicated-nodes", map[string]any{
-		"nodes": []any{map[string]any{"name": dedicatedNode, "systemReserve": map[string]any{"cpu": "500m", "memory": "1536Mi", "pods": 10}}},
-	}, &give, 200)
-	for _, op := range give.Operations {
-		adm.operation(t, op.ID)
-	}
-	grant := give.Items[0].ID
-	until(t, "wk3 Ready for the Organization", 3*time.Minute, func() bool {
-		var dn struct{ Items []struct{ NodeState string } }
-		alice.api(t, http.MethodGet, "/organizations/"+slug+"/clusters/cluster-a/dedicated-nodes", nil, &dn, 200)
-		return len(dn.Items) == 1 && dn.Items[0].NodeState == "Ready"
-	})
-
-	step(t, "Alice makes the Dedicated Workspaces Water and Green, 1 CPU / 4Gi each; a third is refused")
-	dedicated := func(ws string) (workspace, int, map[string]any) {
-		var w workspace
-		var raw map[string]any
-		code, body := alice.call(http.MethodPost, "/organizations/"+slug+"/workspaces", map[string]any{
-			"slug": ws, "displayName": ws, "clusterId": "cluster-a",
-			"compute":    map[string]any{"mode": "Dedicated", "dedicatedNodeGrantId": grant},
-			"resources":  map[string]any{"requestsCpu": "1", "requestsMemory": "4Gi", "pods": 10, "requestsStorage": "1Gi", "namespaceQuota": 1},
-			"namespaces": []string{"app"},
-			"bindings":   []any{bindings[0]},
-		})
-		_ = jsonUnmarshal(body, &w)
-		_ = jsonUnmarshal(body, &raw)
-		return w, code, raw
-	}
-	water, code, raw := dedicated("water")
-	if code != 202 {
-		t.Fatalf("Water: %d %v", code, raw)
-	}
-	c.add("delete Workspace water", func() { deleteWorkspace(alice.session, water.Workspace.ID, "water") })
-	alice.operation(t, water.Operation.ID)
-	green, code, raw := dedicated("green")
-	if code != 202 {
-		t.Fatalf("Green: %d %v", code, raw)
-	}
-	c.add("delete Workspace green", func() { deleteWorkspace(alice.session, green.Workspace.ID, "green") })
-	alice.operation(t, green.Operation.ID)
-	if _, code, raw := dedicated("earth"); code != 409 || raw["code"] != "DEDICATED_NODE_INSUFFICIENT_CAPACITY" {
-		t.Errorf("a third Dedicated Workspace: %d %v, want 409 DEDICATED_NODE_INSUFFICIENT_CAPACITY", code, raw["code"])
+	// The Dedicated part takes the last node of shared-general by name, as
+	// web/e2e's sharedNode does; it needs a second node there, or Solar's
+	// Pods would have nowhere to run once the node leaves the pool (the
+	// 3-node lab has wk2 alone).
+	shared := poolNodes(t, adm)
+	slices.Sort(shared)
+	var dedicatedNode, waterNS string
+	var water, green workspace
+	if len(shared) < 2 {
+		t.Logf("shared-general has %d node(s): the Dedicated part needs two, so Solar keeps one; skipped", len(shared))
 	} else {
-		t.Logf("third Dedicated Workspace refused: %v", raw["message"])
-	}
-
-	step(t, "Pods get their Workspace's CIDR and the right nodes; Solar and Water do not reach each other")
-	aliceKube := kubeFor(t, "Alice", download(t, alice.session, "/workspaces/"+solar.Workspace.ID+"/kubeconfig"), alice.kubectlToken(t))
-	waterNS := water.Workspace.K8sName + "-app"
-	aliceKube.may(t, "start a server in Solar", podJSON(frontend, "srv", []string{"netexec", "--http-port=8080"}, false), "apply", "-f", "-")
-	aliceKube.may(t, "start a server in Water", podJSON(waterNS, "srv", []string{"netexec", "--http-port=8080"}, true), "apply", "-f", "-")
-	for _, ns := range []string{frontend, waterNS} {
-		aliceKube.may(t, "see the server in "+ns+" Ready", "", "-n", ns, "wait", "pod/srv", "--for=condition=Ready", "--timeout=3m")
-	}
-	cidrs := map[string]string{frontend: workspaceCIDR(t, alice.session, solar.Workspace.ID), waterNS: workspaceCIDR(t, alice.session, water.Workspace.ID)}
-	for ns, cidr := range cidrs {
-		ip, node := jsonpath(t, "pod", ns, "srv", "{.status.podIP}"), jsonpath(t, "pod", ns, "srv", "{.spec.nodeName}")
-		if !inCIDR(ip, cidr) {
-			t.Errorf("Pod in %s has %s, outside its CIDR %s", ns, ip, cidr)
+		dedicatedNode = shared[len(shared)-1]
+		step(t, "The Platform Admin raises the grant, takes %s out of the shared pool and gives it to the Organization", dedicatedNode)
+		raiseGrant(t, adm, org.ID)
+		c.add("give "+dedicatedNode+" back to shared-general", func() { setPoolNodes(adm, func(n []string) []string { return appendMissing(n, dedicatedNode) }) })
+		c.add("take "+dedicatedNode+" back from the Organization", func() {
+			code, raw := adm.call(http.MethodPut, "/admin/organizations/"+org.ID+"/cluster-grants/cluster-a/dedicated-nodes", map[string]any{"nodes": []any{}})
+			waitOperations(adm, code, raw)
+		})
+		if err := setPoolNodes(adm, func(n []string) []string { return without(n, dedicatedNode) }); err != nil {
+			t.Fatal(err)
 		}
-		pool := strings.TrimSpace(mustAdmin(t, "get", "node", node, "-o", "jsonpath={.metadata.labels.tenantry\\.io/compute-pool}"))
-		switch {
-		case ns == waterNS && node != dedicatedNode:
-			t.Errorf("Water's Pod runs on %s, not on its node %s", node, dedicatedNode)
-		case ns == frontend && pool != "shared-general":
-			t.Errorf("Solar's Pod runs on %s (pool %q), not in shared-general", node, pool)
+		// Out of the pool, the node still runs the Pods it had (Solar's app among
+		// them): the Platform Admin drains it, then uncordons it, before the
+		// grant, which wants a clean node (PRODUCT-PLAN §24.3).
+		c.add("uncordon "+dedicatedNode, func() { _, _ = admin(t, "", "uncordon", dedicatedNode) })
+		if out, err := admin(t, "", "drain", dedicatedNode, "--ignore-daemonsets", "--delete-emptydir-data", "--timeout=4m"); err != nil {
+			t.Fatalf("drain %s: %s", dedicatedNode, out)
 		}
-		t.Logf("Pod in %s: %s in %s, on %s", ns, ip, cidr, node)
-	}
-	solarIP, waterIP := jsonpath(t, "pod", frontend, "srv", "{.status.podIP}"), jsonpath(t, "pod", waterNS, "srv", "{.status.podIP}")
-	if connects(t, aliceKube, frontend, "to-water", waterIP+":8080", false) {
-		t.Error("Solar reaches Water")
-	}
-	if connects(t, aliceKube, waterNS, "to-solar", solarIP+":8080", true) {
-		t.Error("Water reaches Solar")
-	}
+		mustAdmin(t, "uncordon", dedicatedNode)
+		t.Logf("%s drained and uncordoned", dedicatedNode)
+		var give struct {
+			Items      []struct{ ID string }
+			Operations []struct{ ID string }
+		}
+		adm.api(t, http.MethodPut, "/admin/organizations/"+org.ID+"/cluster-grants/cluster-a/dedicated-nodes", map[string]any{
+			"nodes": []any{map[string]any{"name": dedicatedNode, "systemReserve": map[string]any{"cpu": "500m", "memory": "1536Mi", "pods": 10}}},
+		}, &give, 200)
+		for _, op := range give.Operations {
+			adm.operation(t, op.ID)
+		}
+		grant := give.Items[0].ID
+		until(t, dedicatedNode+" Ready for the Organization", 3*time.Minute, func() bool {
+			var dn struct{ Items []struct{ NodeState string } }
+			alice.api(t, http.MethodGet, "/organizations/"+slug+"/clusters/cluster-a/dedicated-nodes", nil, &dn, 200)
+			return len(dn.Items) == 1 && dn.Items[0].NodeState == "Ready"
+		})
 
-	step(t, "Joe does not reach a Workspace he is not bound to")
-	joeKube.mayNot(t, "list Pods in Water", "", "-n", waterNS, "get", "pods")
+		step(t, "Alice makes the Dedicated Workspaces Water and Green, 1 CPU / 4Gi each; a third is refused")
+		dedicated := func(ws string) (workspace, int, map[string]any) {
+			var w workspace
+			var raw map[string]any
+			code, body := alice.call(http.MethodPost, "/organizations/"+slug+"/workspaces", map[string]any{
+				"slug": ws, "displayName": ws, "clusterId": "cluster-a",
+				"compute":    map[string]any{"mode": "Dedicated", "dedicatedNodeGrantId": grant},
+				"resources":  map[string]any{"requestsCpu": "1", "requestsMemory": "4Gi", "pods": 10, "requestsStorage": "1Gi", "namespaceQuota": 1},
+				"namespaces": []string{"app"},
+				"bindings":   []any{bindings[0]},
+			})
+			_ = jsonUnmarshal(body, &w)
+			_ = jsonUnmarshal(body, &raw)
+			return w, code, raw
+		}
+		var code int
+		var raw map[string]any
+		water, code, raw = dedicated("water")
+		if code != 202 {
+			t.Fatalf("Water: %d %v", code, raw)
+		}
+		c.add("delete Workspace water", func() { deleteWorkspace(alice.session, water.Workspace.ID, "water") })
+		alice.operation(t, water.Operation.ID)
+		green, code, raw = dedicated("green")
+		if code != 202 {
+			t.Fatalf("Green: %d %v", code, raw)
+		}
+		c.add("delete Workspace green", func() { deleteWorkspace(alice.session, green.Workspace.ID, "green") })
+		alice.operation(t, green.Operation.ID)
+		if _, code, raw := dedicated("earth"); code != 409 || raw["code"] != "DEDICATED_NODE_INSUFFICIENT_CAPACITY" {
+			t.Errorf("a third Dedicated Workspace: %d %v, want 409 DEDICATED_NODE_INSUFFICIENT_CAPACITY", code, raw["code"])
+		} else {
+			t.Logf("third Dedicated Workspace refused: %v", raw["message"])
+		}
+
+		step(t, "Pods get their Workspace's CIDR and the right nodes; Solar and Water do not reach each other")
+		aliceKube := kubeFor(t, "Alice", download(t, alice.session, "/workspaces/"+solar.Workspace.ID+"/kubeconfig"), alice.kubectlToken(t))
+		waterNS = water.Workspace.K8sName + "-app"
+		aliceKube.may(t, "start a server in Solar", podJSON(frontend, "srv", []string{"netexec", "--http-port=8080"}, false), "apply", "-f", "-")
+		aliceKube.may(t, "start a server in Water", podJSON(waterNS, "srv", []string{"netexec", "--http-port=8080"}, true), "apply", "-f", "-")
+		for _, ns := range []string{frontend, waterNS} {
+			aliceKube.may(t, "see the server in "+ns+" Ready", "", "-n", ns, "wait", "pod/srv", "--for=condition=Ready", "--timeout=3m")
+		}
+		cidrs := map[string]string{frontend: workspaceCIDR(t, alice.session, solar.Workspace.ID), waterNS: workspaceCIDR(t, alice.session, water.Workspace.ID)}
+		for ns, cidr := range cidrs {
+			ip, node := jsonpath(t, "pod", ns, "srv", "{.status.podIP}"), jsonpath(t, "pod", ns, "srv", "{.spec.nodeName}")
+			if !inCIDR(ip, cidr) {
+				t.Errorf("Pod in %s has %s, outside its CIDR %s", ns, ip, cidr)
+			}
+			pool := strings.TrimSpace(mustAdmin(t, "get", "node", node, "-o", "jsonpath={.metadata.labels.tenantry\\.io/compute-pool}"))
+			switch {
+			case ns == waterNS && node != dedicatedNode:
+				t.Errorf("Water's Pod runs on %s, not on its node %s", node, dedicatedNode)
+			case ns == frontend && pool != "shared-general":
+				t.Errorf("Solar's Pod runs on %s (pool %q), not in shared-general", node, pool)
+			}
+			t.Logf("Pod in %s: %s in %s, on %s", ns, ip, cidr, node)
+		}
+		solarIP, waterIP := jsonpath(t, "pod", frontend, "srv", "{.status.podIP}"), jsonpath(t, "pod", waterNS, "srv", "{.status.podIP}")
+		if connects(t, aliceKube, frontend, "to-water", waterIP+":8080", false) {
+			t.Error("Solar reaches Water")
+		}
+		if connects(t, aliceKube, waterNS, "to-solar", solarIP+":8080", true) {
+			t.Error("Water reaches Solar")
+		}
+
+		step(t, "Joe does not reach a Workspace he is not bound to")
+		joeKube.mayNot(t, "list Pods in Water", "", "-n", waterNS, "get", "pods")
+
+	}
 
 	step(t, "Alice removes Joe from the Organization; a new token has no right")
 	alice.api(t, http.MethodDelete, "/organizations/"+org.ID+"/members/"+joe.ID, nil, nil, 204)
@@ -345,16 +360,18 @@ func TestPersonas(t *testing.T) {
 		t.Log("Joe's old token no longer works")
 	}
 
-	step(t, "Alice deletes Water; Green and its node keep working")
-	deleteWorkspace(alice.session, water.Workspace.ID, "water")
-	var g struct{ State string }
-	alice.api(t, http.MethodGet, "/workspaces/"+green.Workspace.ID, nil, &g, 200)
-	if g.State != "Ready" {
-		t.Errorf("Green is %s after Water's delete", g.State)
+	if dedicatedNode != "" {
+		step(t, "Alice deletes Water; Green and its node keep working")
+		deleteWorkspace(alice.session, water.Workspace.ID, "water")
+		var g struct{ State string }
+		alice.api(t, http.MethodGet, "/workspaces/"+green.Workspace.ID, nil, &g, 200)
+		if g.State != "Ready" {
+			t.Errorf("Green is %s after Water's delete", g.State)
+		}
+		var dn struct{ Items []map[string]any }
+		alice.api(t, http.MethodGet, "/organizations/"+slug+"/clusters/cluster-a/dedicated-nodes", nil, &dn, 200)
+		t.Logf("%s after Water's delete: %v", dedicatedNode, dn.Items)
 	}
-	var dn struct{ Items []map[string]any }
-	alice.api(t, http.MethodGet, "/organizations/"+slug+"/clusters/cluster-a/dedicated-nodes", nil, &dn, 200)
-	t.Logf("wk3 after Water's delete: %v", dn.Items)
 
 	step(t, "Headlamp SSO: not here, the web e2e suite (Playwright) checks it")
 }
