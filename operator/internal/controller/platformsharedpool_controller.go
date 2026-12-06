@@ -143,5 +143,5 @@ func (r *PlatformSharedPoolReconciler) SetupWithManager(mgr ctrl.Manager) error 
 		For(&v1.PlatformSharedPool{}).
 		Watches(&corev1.Node{}, allPools).
 		Named("platformsharedpool").
-		Complete(r)
+		Complete(quiet{r, "platformsharedpools"})
 }

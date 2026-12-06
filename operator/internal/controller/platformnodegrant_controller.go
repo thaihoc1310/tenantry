@@ -214,5 +214,5 @@ func (r *PlatformNodeGrantReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		For(&v1.PlatformNodeGrant{}).
 		Watches(&corev1.Node{}, grantsOfNode).
 		Named("platformnodegrant").
-		Complete(r)
+		Complete(quiet{r, "platformnodegrants"})
 }

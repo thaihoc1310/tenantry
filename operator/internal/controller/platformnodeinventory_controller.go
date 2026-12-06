@@ -53,5 +53,5 @@ func (r *PlatformNodeInventoryReconciler) SetupWithManager(mgr ctrl.Manager) err
 		For(&v1.PlatformNodeInventory{}).
 		Watches(&corev1.Node{}, inventory).
 		Named("platformnodeinventory").
-		Complete(r)
+		Complete(quiet{r, "platformnodeinventories"})
 }

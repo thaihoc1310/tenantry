@@ -302,7 +302,7 @@ func (r *PlatformWorkspaceReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&corev1.Namespace{}, byTenantLabel, builder.WithPredicates(hasTenantLabel, changed)).
 		Named("platformworkspace").
 		WithOptions(controller.Options{MaxConcurrentReconciles: r.Workers}).
-		Complete(r)
+		Complete(quiet{r, "platformworkspaces"})
 }
 
 // nodeChanged lets through the Node updates a Workspace can see: its labels
