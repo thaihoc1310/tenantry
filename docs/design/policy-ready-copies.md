@@ -1,0 +1,68 @@
+# PolicyReady theo bản sao, không chờ status của GlobalTenantResource
+
+Trạng thái: bản thiết kế, chưa có code. Không đưa lên bench-b1 trước khi chiến dịch benchmark xong; sau đó đo B5 trước/sau riêng.
+
+## Vấn đề
+
+`subreconciler.Policy` (operator/internal/subreconciler/policy.go) chỉ chạy `Replicas.Missing` sau khi `capsuleReady(rep)` thấy điều kiện Ready của GlobalTenantResource (GTR) là True cho generation hiện tại. Ngoại lệ duy nhất là `raceOnly`: Ready=False chỉ vì race của Capsule, status đã quan sát generation hiện tại, trong 2 phút.
+
+Số đo cho thấy cách chờ này là nút thắt chính:
+
+- B1 tuned r1: các điều kiện khác của Workspace Ready trong khoảng 5 s ở mọi đoạn. Riêng PolicyReady tăng theo n: p50 40 s ở Ws 0–99, 659 s ở 400–499, 1149 s ở 900–999. Ready của Workspace bằng PolicyReady.
+- C4 tuned/capsule/r1 (Capsule trần, cùng GTR như operator render): bản sao LimitRange/NetworkPolicy có mặt ở mọi Namespace sau khoảng 16 s, GlobalResourceQuota áp hard sau 2,7 s, còn điều kiện Ready của GTR trễ tăng tuyến tính (p50 196 s, max 454 s ở 300 tenant).
+
+Bản sao do controller `replications/namespace-trigger` của Capsule tạo, theo sự kiện Namespace. Điều kiện Ready do controller GTR ghi, controller này tự hẹn lại theo `resyncPeriod` 60 s cho từng GTR (docs/report/namespace-latency.md). Giả thuyết (chưa chứng minh bằng metric workqueue của Capsule): khi số GTR tăng, hàng đợi của controller GTR dài ra, nên status tụt hậu dù việc sao chép đã xong. Dù cơ chế là gì, số đo cho thấy operator đang chờ Capsule báo cáo, không phải chờ Capsule sao chép.
+
+## Thiết kế
+
+Khi `replicas != nil` (luôn đúng với manager hiện tại), bản sao có thật quyết định PolicyReady. Status của GTR chỉ còn hai vai trò: báo lỗi thật, và chứng minh bản sao là bản mới khi spec đã đổi.
+
+Thứ tự trong `Policy`, phần GTR:
+
+1. Apply GTR như hiện nay.
+2. Đọc status GTR, xếp vào một trong ba loại:
+   - **Lỗi thật**: status quan sát generation hiện tại (`status.observedGeneration` và `observedGeneration` của điều kiện, nếu có, đều bằng generation), Ready=False, reason khác `Reconciling`, và `replicationRace` trả `retrying=false` với ít nhất một item lỗi. Tức là có item lỗi không phải race, hoặc race kéo dài quá `replicationRaceGrace`. Kết quả: `failed(ReasonCapsuleNotReady)` như hiện nay, kèm message của item.
+   - **Spec chưa được quan sát**: `generation > 1` và (`status.observedGeneration` khác generation, hoặc Ready chưa True). Kết quả: chờ như hiện nay (`capsuleReady`, kể cả lối thoát `raceOnly`). Xem phần "Spec đổi".
+   - **Còn lại**: chưa có status, chưa có điều kiện, `Reconciling`, Ready=False chỉ vì race, Ready=False mà không item nào lỗi (điều kiện chậm hơn item), hoặc Ready=True. Không chờ, đi tiếp.
+3. Phần GlobalResourceQuota giữ nguyên (`capsuleReady(quota)` và so hard). Số đo không cho thấy nó chậm.
+4. `replicated` → `Replicas.Missing` quyết định như hiện nay.
+
+Một thay đổi so với hôm nay ở nhánh "Ready=False mà không item nào lỗi": hiện nay quá 2 phút nó thành lỗi (detail "condition is behind"). Theo thiết kế mới, khi bản sao đủ, đó không phải lỗi. Đây chính là trường hợp status tụt hậu.
+
+Khi `replicas == nil` (chỉ có trong test cũ), giữ đường chờ status như hiện nay.
+
+### Spec đổi: có mặt chưa đủ chứng minh bản sao là bản mới
+
+`Missing` chỉ kiểm tra bản sao tồn tại, và nhớ Namespace đã đủ theo khoá `UID Namespace | tập Kind/name`. Khi nội dung rawItems đổi mà tên giữ nguyên (đổi luật mạng, nâng operator làm render khác), bản sao cũ vẫn "có mặt".
+
+Có hai cách:
+
+- **(A) Bắt buộc observedGeneration khi generation > 1** (đề xuất). Generation 1 là spec đầu tiên của GTR: mọi bản sao của GTR đó đều được tạo từ spec này, nên có mặt là đủ. Từ generation 2 trở đi (Apply đổi spec; Apply không đổi nội dung thì không tăng generation), giữ đường chờ status hiện nay. Diff nhỏ, không cần chuẩn hoá. Đường tạo Workspace, tức đường benchmark đo, luôn là generation 1. Cái giá: một lần đổi spec ở cụm nhiều GTR sẽ chờ status tụt hậu như hôm nay, vài phút với n lớn.
+- **(B) So nội dung** bằng annotation băm: operator ghi `tenantry.io/render-hash` (băm của chính item) vào metadata của từng rawItem, `Missing` so annotation của bản sao với băm hiện tại, và khoá nhớ thêm băm. Chính xác cho mọi generation và tránh phải so spec có giá trị mặc định do apiserver điền (NetworkPolicy `policyTypes` và `protocol`, LimitRange tự điền `defaultRequest`, quantity "500m"/"0.5"). Cần kiểm trước là Capsule 0.15.2 giữ annotation của rawItem trên bản sao. So spec trực tiếp không có băm thì không đề xuất: dễ lệch mãi vì giá trị mặc định, Workspace kẹt Provisioning.
+
+Đề xuất làm (A) trước. Làm (B) khi việc đổi spec trên cụm lớn trở thành vấn đề thật.
+
+Trường hợp biên của (A): GTR bị xoá rồi tạo lại (drift test) quay về generation 1. `pruningOnDelete: true` xoá bản sao cũ, và nội dung render vẫn như cũ, nên có mặt vẫn đúng.
+
+### replicaRetry 30 s: có nên đổi thành watch có lọc?
+
+Hiện nay `Missing` đọc thẳng apiserver (không cache), nhìn lại mỗi 2 s trong phút đầu (`replicaSoon`, `replicaSoonFor`), sau đó mỗi 30 s (`replicaRetry`). Sự kiện bản sao xuất hiện không đánh thức Workspace: sự kiện đó không chạm tới Namespace, GTR hay GRQ.
+
+Đề xuất: **chưa đổi thành watch.**
+
+- Ở C4, bản sao có mặt sau khoảng 16 s, nằm trong chế độ 2 s, nên độ trễ thêm tối đa khoảng 2 s.
+- Khoảng 30 s chỉ áp dụng khi Capsule chậm hơn 1 phút. Nếu số đo tenantry (C4 tenantry r1, B1 quá tải) cho thấy bản sao hay đến sau 1 phút, cách rẻ nhất là đặt `replicaRetry` bằng `recheck` (5 s) hoặc nới `replicaSoonFor`.
+- Watch có lọc (metadata-only, label selector trên bản sao của Capsule, cache theo `ByObject`) cho độ trễ gần 0 và bỏ được việc thăm dò. Đổi lại phải có list/watch LimitRange và NetworkPolicy toàn cụm, một cache mới, và phụ thuộc vào nhãn Capsule đặt lên bản sao. Chỉ đáng làm khi số GET của `Missing` hiện rõ trên metric apiserver.
+
+## Kiểm thử
+
+Unit trong policy_test.go, với client giả có hoặc không có bản sao:
+
+1. Generation 1, chưa có status, bản sao đủ → Ready.
+2. Generation 1, `Reconciling`, thiếu bản sao → chờ, message "copy the Namespace defaults", `After` = `replicaSoon`.
+3. Generation 1, Ready=False, item lỗi webhook → `CapsuleNotReady`.
+4. Generation 1, Ready=False, không item lỗi, quá 2 phút, bản sao đủ → Ready (hôm nay là lỗi).
+5. Generation 2, `observedGeneration` 1, bản sao đủ → chờ.
+6. Generation 2, `observedGeneration` 2, Ready=True, bản sao đủ → Ready.
+
+Envtest hiện có giữ nguyên. Trên lab chạy TestDrift (đường GTR bị xoá, tạo lại) và TestSchedulingStatus. Sau chiến dịch: B5 trước/sau trên bench-b1, cùng image Capsule, đo phân bố PolicyReady theo đoạn.
