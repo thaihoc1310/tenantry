@@ -1,11 +1,16 @@
 package subreconciler
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/thaihoc1310/tenantry/operator/internal/render"
 )
 
 // Capsule's Ready=False with reason Reconciling is work under way, any other
@@ -67,6 +72,95 @@ func TestReplicationRace(t *testing.T) {
 		}
 		if c.want == ReasonCapsuleNotReady && len(c.obj.Object["status"].(map[string]any)["processedItems"].([]any)) > 1 &&
 			!strings.Contains(res.Condition.Message, "apply failed for item") {
+			t.Errorf("%s: the items' messages are missing from %q", name, res.Condition.Message)
+		}
+	}
+}
+
+// With replicas, the copies in the Namespaces decide PolicyReady, not the
+// replication's Ready, which Capsule writes minutes behind them under load
+// (docs/design/policy-ready-copies.md). Its status still fails an item error
+// other than Capsule's own race, fails a race older than 2 minutes while
+// copies are missing, and from generation 2 on waits for a report on the
+// current spec.
+func TestPolicyTrustsCopies(t *testing.T) {
+	at := time.Date(2026, 12, 6, 8, 0, 0, 0, time.UTC)
+	now = func() time.Time { return at }
+	defer func() { now = time.Now }()
+	const (
+		race    = `apply failed for item 0/raw-1: creating target: networkpolicies "tenant-default-deny" already exists`
+		webhook = "apply failed for item 0/raw-2: admission webhook denied the request"
+	)
+	ws := replicaWorkspace(true)
+	// status: generation gen, Capsule's report about seen (0: none), its
+	// Ready condition (nil: none) since the given time, failed items.
+	gtr := func(gen, seen int64, ready map[string]any, since time.Duration, messages ...string) *unstructured.Unstructured {
+		rep := render.Replication(ws)
+		rep.SetGeneration(gen)
+		status := map[string]any{}
+		if seen > 0 {
+			status["observedGeneration"] = seen
+		}
+		if ready != nil {
+			ready["type"] = "Ready"
+			ready["lastTransitionTime"] = at.Add(-since).Format(time.RFC3339)
+			status["conditions"] = []any{ready}
+		}
+		items := []any{map[string]any{"kind": "LimitRange", "status": map[string]any{"status": "True", "type": "Ready"}}}
+		for _, m := range messages {
+			items = append(items, map[string]any{"kind": "NetworkPolicy", "status": map[string]any{"status": "False", "type": "Ready", "message": m}})
+		}
+		status["processedItems"] = items
+		rep.Object["status"] = status
+		return rep
+	}
+	notReady := func(reason string) map[string]any {
+		return map[string]any{"status": "False", "reason": reason, "message": "applying of 1 resources failed"}
+	}
+	isReady := func() map[string]any { return map[string]any{"status": "True", "reason": "Succeeded"} }
+
+	for name, c := range map[string]struct {
+		rep    *unstructured.Unstructured
+		copies bool
+		want   string // a reason, or "True"
+	}{
+		"1 no status yet, copies there":            {gtr(1, 0, nil, 0), true, "True"},
+		"2 reconciling, copies missing":            {gtr(1, 1, notReady("Reconciling"), 0), false, ReasonProgressing},
+		"3 webhook error":                          {gtr(1, 1, notReady("Failed"), 0, race, webhook), true, ReasonCapsuleNotReady},
+		"4 behind its items for 3 min, copies":     {gtr(1, 1, notReady("Failed"), 3*time.Minute), true, "True"},
+		"4b race for 3 min, copies there":          {gtr(1, 1, notReady("Failed"), 3*time.Minute, race), true, "True"},
+		"4c race for 3 min, copies missing":        {gtr(1, 1, notReady("Failed"), 3*time.Minute, race), false, ReasonCapsuleNotReady},
+		"4d race for 10 s, copies missing":         {gtr(1, 1, notReady("Failed"), 10*time.Second, race), false, ReasonProgressing},
+		"5 generation 2, report about 1":           {gtr(2, 1, isReady(), 0), true, ReasonProgressing},
+		"5b generation 2, no report":               {gtr(2, 0, isReady(), 0), true, ReasonProgressing},
+		"5c generation 2 reconciling":              {gtr(2, 2, notReady("Reconciling"), 0), true, ReasonProgressing},
+		"6 generation 2 Ready":                     {gtr(2, 2, isReady(), 0), true, "True"},
+		"6b generation 2, race only, copies there": {gtr(2, 2, notReady("Failed"), 0, race), true, "True"},
+	} {
+		ns := tenantNamespace("acme-solar-web", "uid-web")
+		objs := []client.Object{ns}
+		if c.copies {
+			for _, it := range items(c.rep) {
+				u := &unstructured.Unstructured{}
+				u.SetGroupVersionKind(it.gvk)
+				u.SetName(it.name)
+				u.SetNamespace(ns.Name)
+				objs = append(objs, u)
+			}
+		}
+		cl := replicaClient(t, objs...)
+		res, stop := replicationGate("PolicyReady", c.rep, "LimitRange replication x")
+		if !stop {
+			res, _ = replicated(context.Background(), cl, ws, c.rep, &Replicas{Reader: cl}, nil)
+		}
+		got := res.Condition.Reason
+		if res.Condition.Status == metav1.ConditionTrue {
+			got = "True"
+		}
+		if got != c.want {
+			t.Errorf("%s: %+v, want %s", name, res.Condition, c.want)
+		}
+		if got == ReasonCapsuleNotReady && !strings.Contains(res.Condition.Message, "apply failed for item") {
 			t.Errorf("%s: the items' messages are missing from %q", name, res.Condition.Message)
 		}
 	}

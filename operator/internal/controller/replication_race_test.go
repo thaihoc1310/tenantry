@@ -16,7 +16,8 @@ import (
 )
 
 // Capsule losing its own race on a new Namespace (AlreadyExists) does not
-// degrade a Ready Workspace; a real replication error does.
+// degrade a Ready Workspace: its copies are there, so it stays Ready. A real
+// replication error degrades it.
 func TestReplicationRaceDoesNotDegrade(t *testing.T) {
 	needEnv(t)
 	ctx := context.Background()
@@ -56,7 +57,7 @@ func TestReplicationRaceDoesNotDegrade(t *testing.T) {
 	failWith(`apply failed for item 0/raw-0: creating target: limitranges "tenantry-defaults" already exists`)
 	reconcileOnce(t, r, "acme-race")
 	ws = getWorkspace(t, "acme-race")
-	if c := condition(ws, v1.ConditionPolicyReady); c.Reason != subreconciler.ReasonProgressing || ws.Status.Phase == v1.PhaseDegraded {
+	if c := condition(ws, v1.ConditionPolicyReady); c.Status != metav1.ConditionTrue || ws.Status.Phase != v1.PhaseReady {
 		t.Errorf("Capsule's own race: %+v, phase %s", c, ws.Status.Phase)
 	}
 	failWith("apply failed for item 0/raw-0: admission webhook denied the request")

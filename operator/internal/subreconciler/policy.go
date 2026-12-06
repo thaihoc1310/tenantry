@@ -24,7 +24,8 @@ import (
 // is Ready once Capsule has turned the quota into a GlobalResourceQuota with
 // the current hard and has replicated the LimitRange. It returns that
 // GlobalResourceQuota, nil when the Workspace has no quota. With replicas,
-// it is Ready only once every live Namespace holds the replicated copies.
+// it is Ready once every live Namespace holds the replicated copies, without
+// waiting for the replication's own Ready (replicationGate).
 func Policy(ctx context.Context, c client.Client, scheme *runtime.Scheme, ws *v1.PlatformWorkspace, replicas *Replicas) (Result, *unstructured.Unstructured) {
 	const t = v1.ConditionPolicyReady
 	rep := render.Replication(ws)
@@ -34,14 +35,14 @@ func Policy(ctx context.Context, c client.Client, scheme *runtime.Scheme, ws *v1
 	if err := Apply(ctx, c, rep); err != nil {
 		return failure(t, err), nil
 	}
-	if res, done := capsuleReady(t, rep, "LimitRange replication "+rep.GetName()); !done {
-		// Capsule's condition may be behind its copies: Ready=False from
-		// its own race keeps until its next resync, 60 s later (a Workspace
-		// took 65 s to create on the lab; docs/report/namespace-latency.md).
-		// Then the copies actually present decide, checked last below.
-		if replicas == nil || !raceOnly(rep) {
+	what := "LimitRange replication " + rep.GetName()
+	if replicas == nil {
+		if res, done := capsuleReady(t, rep, what); !done {
 			return res, nil
 		}
+	} else if res, stop := replicationGate(t, rep, what); stop {
+		// Otherwise the copies actually present decide, checked last below.
+		return res, nil
 	}
 
 	if len(ws.Spec.Resources) == 0 {
@@ -81,6 +82,9 @@ func replicated(ctx context.Context, c client.Client, ws *v1.PlatformWorkspace, 
 		return failure(t, err), quota
 	}
 	if missing != "" {
+		if detail, stuck := raceStuck(rep); stuck {
+			return failed(t, ReasonCapsuleNotReady, fmt.Sprintf("Capsule: LimitRange replication %s: %s; still missing %s", rep.GetName(), detail, missing)), quota
+		}
 		r := waiting(t, "waiting for Capsule to copy the Namespace defaults into "+missing)
 		r.Wait, r.After = false, again
 		return r, quota
@@ -120,22 +124,10 @@ var now = time.Now
 // item failed at all (the condition is behind its items). detail carries the items' own
 // messages either way.
 func replicationRace(obj *unstructured.Unstructured, cond map[string]any) (retrying bool, detail string) {
-	items, found, _ := unstructured.NestedSlice(obj.Object, "status", "processedItems")
-	if !found {
+	if _, found, _ := unstructured.NestedSlice(obj.Object, "status", "processedItems"); !found {
 		return false, ""
 	}
-	var messages []string
-	raced := true
-	for _, raw := range items {
-		item, _ := raw.(map[string]any)
-		st, _ := item["status"].(map[string]any)
-		if st == nil || st["status"] != "False" {
-			continue
-		}
-		msg, _ := st["message"].(string)
-		messages = append(messages, msg)
-		raced = raced && slices.ContainsFunc(raceMessages, func(m string) bool { return strings.Contains(msg, m) })
-	}
+	messages, raced := failedItems(obj)
 	detail = strings.Join(messages, "; ")
 	if len(messages) == 0 {
 		detail = "every item is replicated, Capsule's condition is behind"
@@ -147,31 +139,84 @@ func replicationRace(obj *unstructured.Unstructured, cond map[string]any) (retry
 	return raced, detail
 }
 
-// raceOnly says a replication is Ready=False only because of Capsule's own
-// race (replicationRace: every failed item carries a race message, within
-// replicationRaceGrace), in a status about the current spec: status and
-// condition both observed the object's generation. A report on an older
-// spec says nothing of the copies the current one needs.
-func raceOnly(obj *unstructured.Unstructured) bool {
-	if seen, found, _ := unstructured.NestedInt64(obj.Object, "status", "observedGeneration"); !found || seen != obj.GetGeneration() {
-		return false
+// replicationGate is what the GlobalTenantResource's status still decides
+// when the copies in the Namespaces are checked (docs/design/policy-ready-copies.md).
+// Capsule writes that status on its own resync, behind its copies: 60 s
+// after a race on the lab (docs/report/namespace-latency.md), minutes under
+// load (C4 on bench-b1: p50 196 s at 300 replications, while the copies were
+// there after 16 s). So the status holds PolicyReady back only to fail on an
+// item error other than Capsule's own race, and, from generation 2 on, until
+// Capsule reports on the current spec: copies being there says nothing of
+// their content, while every copy of generation 1 comes from that spec.
+func replicationGate(t string, rep *unstructured.Unstructured, what string) (Result, bool) {
+	cond, current, reported := replicationReady(rep)
+	if current && cond != nil && cond["status"] != "True" && cond["reason"] != capsuleReconciling {
+		if messages, raced := failedItems(rep); !raced {
+			return failed(t, ReasonCapsuleNotReady, fmt.Sprintf("Capsule: %s: %v: %v: %s", what, cond["reason"], cond["message"], strings.Join(messages, "; "))), true
+		}
 	}
-	conds, _, _ := unstructured.NestedSlice(obj.Object, "status", "conditions")
+	if rep.GetGeneration() > 1 && (!reported || cond == nil || cond["reason"] == capsuleReconciling) {
+		return waiting(t, "waiting for Capsule to reconcile "+what), true
+	}
+	return Result{}, false
+}
+
+// raceStuck says a replication still missing copies is stuck on Capsule's
+// own race: its Ready=False about the current spec names only race errors
+// and is older than replicationRaceGrace. With every copy there, the same
+// status is only behind (replicationGate).
+func raceStuck(rep *unstructured.Unstructured) (string, bool) {
+	cond, current, _ := replicationReady(rep)
+	if !current || cond == nil || cond["status"] == "True" || cond["reason"] == capsuleReconciling {
+		return "", false
+	}
+	messages, raced := failedItems(rep)
+	if !raced || len(messages) == 0 {
+		return "", false
+	}
+	since, err := time.Parse(time.RFC3339, fmt.Sprint(cond["lastTransitionTime"]))
+	if err == nil && now().Sub(since) <= replicationRaceGrace {
+		return "", false
+	}
+	return strings.Join(messages, "; "), true
+}
+
+// replicationReady finds a replication's Ready condition. current: the
+// status is not about an older spec (Capsule may leave observedGeneration
+// out); reported: it says so, for the current generation.
+func replicationReady(rep *unstructured.Unstructured) (cond map[string]any, current, reported bool) {
+	seen, found, _ := unstructured.NestedInt64(rep.Object, "status", "observedGeneration")
+	current, reported = !found || seen == rep.GetGeneration(), found && seen == rep.GetGeneration()
+	conds, _, _ := unstructured.NestedSlice(rep.Object, "status", "conditions")
 	for _, raw := range conds {
-		cond, _ := raw.(map[string]any)
-		if cond["type"] != "Ready" {
+		c, _ := raw.(map[string]any)
+		if c["type"] != "Ready" {
 			continue
 		}
-		if g, ok := cond["observedGeneration"].(int64); ok && g != obj.GetGeneration() {
-			return false
+		if g, ok := c["observedGeneration"].(int64); ok && g != rep.GetGeneration() {
+			current, reported = false, false
 		}
-		if cond["status"] == "True" || cond["reason"] == capsuleReconciling {
-			return false
-		}
-		retrying, _ := replicationRace(obj, cond)
-		return retrying
+		return c, current, reported
 	}
-	return false
+	return nil, current, reported
+}
+
+// failedItems lists the messages of a replication's failed items; raced:
+// each is one of Capsule's own races (raceMessages), true when none failed.
+func failedItems(rep *unstructured.Unstructured) (messages []string, raced bool) {
+	items, _, _ := unstructured.NestedSlice(rep.Object, "status", "processedItems")
+	raced = true
+	for _, raw := range items {
+		item, _ := raw.(map[string]any)
+		st, _ := item["status"].(map[string]any)
+		if st == nil || st["status"] != "False" {
+			continue
+		}
+		msg, _ := st["message"].(string)
+		messages = append(messages, msg)
+		raced = raced && slices.ContainsFunc(raceMessages, func(m string) bool { return strings.Contains(msg, m) })
+	}
+	return messages, raced
 }
 
 // capsuleReady reads the Ready condition Capsule keeps on its objects, for
