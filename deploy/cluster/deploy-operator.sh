@@ -11,10 +11,16 @@ NAMESPACE=tenantry-operator
 
 # ---- image ----------------------------------------------------------------
 # As in deploy.sh: no registry yet, so the image goes into the containerd of
-# the system nodes over ssh, tagged with a hash of its sources.
+# the system nodes over ssh, tagged with a hash of what goes into the
+# binary: the Go and embedded files of every package of the module the
+# manager imports, go.mod and go.sum. Tests, docs and the bench runner do not
+# change the tag.
 tag="src-$({
   cat "${ROOT}/deploy/Dockerfile.operator"
-  (cd "${ROOT}/operator" && git ls-files -co --exclude-standard -z | sort -z | xargs -0 sha256sum)
+  cd "${ROOT}/operator" &&
+    go list -deps -f '{{if and .Module .Module.Main}}{{$d := .Dir}}{{range .GoFiles}}{{$d}}/{{.}}
+{{end}}{{range .EmbedFiles}}{{$d}}/{{.}}
+{{end}}{{end}}' ./cmd/manager | sed "s|^${PWD}/||" | sort | xargs sha256sum go.mod go.sum
 } | sha256sum | cut -c1-12)"
 missing=""
 for node in ${SYSTEM_NODES}; do
