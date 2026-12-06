@@ -2,12 +2,15 @@ package controller
 
 import (
 	"context"
+	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	v1 "github.com/thaihoc1310/tenantry/operator/api/v1alpha1"
@@ -182,5 +185,43 @@ func TestReplicationRaceTrustsCopies(t *testing.T) {
 	capsuleReplicates(t, "acme-trust")
 	if c, phase := policy(); c.Status != metav1.ConditionTrue || phase != v1.PhaseReady {
 		t.Errorf("generation 2 Ready, then every copy: %+v, phase %s", c, phase)
+	}
+}
+
+// applyOrder records the kind of every object applied, in order.
+type applyOrder struct {
+	client.Client
+	kinds []string
+}
+
+func (a *applyOrder) Apply(ctx context.Context, obj runtime.ApplyConfiguration, opts ...client.ApplyOption) error {
+	raw, err := json.Marshal(obj)
+	if err != nil {
+		return err
+	}
+	var head struct{ Kind string }
+	if err := json.Unmarshal(raw, &head); err != nil {
+		return err
+	}
+	a.kinds = append(a.kinds, head.Kind)
+	return a.Client.Apply(ctx, obj, opts...)
+}
+
+// The first pass applies the GlobalTenantResource before the first
+// Namespace: Capsule's namespace-trigger copies into a new Namespace only
+// the replications it already knows of (docs/design/policy-ready-copies.md).
+func TestReplicationBeforeNamespaces(t *testing.T) {
+	needEnv(t)
+	ctx := context.Background()
+	r := newWorkspaceReconciler()
+	order := &applyOrder{Client: testClient}
+	r.Client = order
+	if err := testClient.Create(ctx, newWorkspace("acme-order")); err != nil {
+		t.Fatal(err)
+	}
+	reconcileOnce(t, r, "acme-order")
+	rep, ns := slices.Index(order.kinds, "GlobalTenantResource"), slices.Index(order.kinds, "Namespace")
+	if rep < 0 || ns < 0 || rep > ns {
+		t.Errorf("applied %v: want the GlobalTenantResource before the first Namespace", order.kinds)
 	}
 }

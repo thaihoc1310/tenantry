@@ -28,11 +28,8 @@ import (
 // waiting for the replication's own Ready (replicationGate).
 func Policy(ctx context.Context, c client.Client, scheme *runtime.Scheme, ws *v1.PlatformWorkspace, replicas *Replicas) (Result, *unstructured.Unstructured) {
 	const t = v1.ConditionPolicyReady
-	rep := render.Replication(ws)
-	if err := controllerutil.SetControllerReference(ws, rep, scheme); err != nil {
-		return failure(t, err), nil
-	}
-	if err := Apply(ctx, c, rep); err != nil {
+	rep, err := ApplyReplication(ctx, c, scheme, ws)
+	if err != nil {
 		return failure(t, err), nil
 	}
 	what := "LimitRange replication " + rep.GetName()
@@ -66,6 +63,20 @@ func Policy(ctx context.Context, c client.Client, scheme *runtime.Scheme, ws *v1
 		}
 	}
 	return replicated(ctx, c, ws, rep, replicas, quota)
+}
+
+// ApplyReplication applies the Workspace's GlobalTenantResource, owned by
+// it. The controller calls it before the Namespaces too: Capsule's
+// namespace-trigger copies into a new Namespace only the replications its
+// cache holds when it handles the Namespace's creation, and never looks
+// again; one applied later waits for its own reconcile, minutes under load
+// (docs/design/policy-ready-copies.md).
+func ApplyReplication(ctx context.Context, c client.Client, scheme *runtime.Scheme, ws *v1.PlatformWorkspace) (*unstructured.Unstructured, error) {
+	rep := render.Replication(ws)
+	if err := controllerutil.SetControllerReference(ws, rep, scheme); err != nil {
+		return nil, err
+	}
+	return rep, Apply(ctx, c, rep)
 }
 
 // replicated is PolicyReady's last check: the copies are in every Namespace.

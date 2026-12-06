@@ -34,6 +34,8 @@ Hai thay đổi so với hôm nay, cả hai cùng lý do: status tụt hậu kh�
 
 Khi `replicas == nil` (chỉ có trong test cũ), giữ đường chờ status như hiện nay.
 
+Đánh đổi đã chấp nhận: từ generation 2 trở đi, một race kẹt quá 2 phút vẫn hiện Progressing ("waiting for Capsule to reconcile") thay vì `CapsuleNotReady` qua `raceStuck`, vì cổng generation 2 chặn trước bước kiểm bản sao. Capsule resync mỗi 60 s nên tạm chấp nhận được.
+
 ### Spec đổi: có mặt chưa đủ chứng minh bản sao là bản mới
 
 `Missing` chỉ kiểm tra bản sao tồn tại, và nhớ Namespace đã đủ theo khoá `UID Namespace | tập Kind/name`. Khi nội dung rawItems đổi mà tên giữ nguyên (đổi luật mạng, nâng operator làm render khác), bản sao cũ vẫn "có mặt".
@@ -61,6 +63,17 @@ Hiện nay `Missing` đọc thẳng apiserver (không cache), nhìn lại mỗi 
 - Khoảng 30 s chỉ áp dụng khi Capsule chậm hơn 1 phút. Nếu số đo tenantry (C4 tenantry r1, B1 quá tải) cho thấy bản sao hay đến sau 1 phút, cách rẻ nhất là đặt `replicaRetry` bằng `recheck` (5 s) hoặc nới `replicaSoonFor`.
 - Watch có lọc (metadata-only, cache theo `ByObject` với selector `projectcapsule.dev/created-by=replications`, nhãn Capsule 0.15.2 đặt trên mọi bản sao, thấy trên bench-b1; `capsule.clastix.io/managed-by` mang tên Tenant, tức tên Workspace, dùng để enqueue) cho độ trễ gần 0 và bỏ được việc thăm dò. Đổi lại phải có list/watch LimitRange và NetworkPolicy toàn cụm, một cache mới, và phụ thuộc vào nhãn Capsule đặt lên bản sao. Chỉ đáng làm khi số GET của `Missing` hiện rõ trên metric apiserver.
 
+### Apply GTR trước Namespace
+
+C4 tuned/tenantry/r1: 26/300 Workspace có toàn bộ bản sao đến muộn (35–283 s), không ca nào trùng Workspace có race. Chế độ capsule của runner tạo GTR trước Namespace và không có ca nào như vậy. Operator thì tạo Namespace ở bước 3, rồi mới apply GTR ở bước 4 (policy).
+
+Mã nguồn Capsule v0.15.2 khớp với giả thuyết:
+
+- Controller `capsule/replications/namespace-trigger` (internal/controllers/resources/namespace_trigger.go:140–152) chỉ nhận sự kiện tạo Namespace có nhãn Tenant. `CreatedAfterPredicate` bỏ mọi Update (pkg/runtime/predicates/created_after.go:35–47). Nó liệt kê GTR bằng `r.client.List` (namespace_trigger.go:205), tức client có cache của manager (namespace_trigger.go:95).
+- Một GTR chưa có trong cache lúc sự kiện được xử lý sẽ bị bỏ qua mà không lỗi và không requeue (namespace_trigger.go:86–91, 211). Namespace đó chỉ có bản sao khi controller `capsule/replications/globaltenantresource` tự reconcile GTR (internal/controllers/resources/global.go:84, requeue theo `resyncPeriod` ở global.go:135). Dưới tải, việc này mất hàng phút.
+
+Thay đổi: controller gọi `subreconciler.ApplyReplication` (chỉ render.Replication kèm owner ref) ngay trước bước Namespaces. Lỗi ở lần apply này bị bỏ qua, vì bước policy apply lại trong cùng pass và báo lỗi. Thứ tự các bước còn lại giữ nguyên. Không chuyển cả `Policy` lên trước: trước khi có Namespace, phép kiểm bản sao đúng một cách rỗng. `Policy` vẫn kiểm status và bản sao sau bước Namespaces. Lần apply thứ hai trong `Policy` bị memo của `Apply` bỏ qua (cùng nội dung, cùng resourceVersion), chỉ tốn một lần đọc cache.
+
 ## Kiểm thử
 
 Unit trong policy_test.go, với client giả có hoặc không có bản sao:
@@ -75,4 +88,4 @@ Unit trong policy_test.go, với client giả có hoặc không có bản sao:
 6. Generation 2, `observedGeneration` 2, Ready=True, bản sao đủ → Ready.
 6b. Generation 2, `observedGeneration` 2, Ready=False chỉ vì race, bản sao đủ → chờ (bản sao có thể là nội dung cũ).
 
-Envtest hiện có giữ nguyên. Trên lab chạy TestDrift (đường GTR bị xoá, tạo lại) và TestSchedulingStatus. Sau chiến dịch: B5 trước/sau trên bench-b1, cùng image Capsule, đo phân bố PolicyReady theo đoạn.
+Envtest: TestReplicationBeforeNamespaces ghi thứ tự Apply của pass đầu tiên và đòi GTR đứng trước Namespace đầu tiên; bỏ dòng ApplyReplication thì test đỏ (Tenant, Namespace, GlobalTenantResource). Các envtest khác giữ nguyên. Trên lab chạy TestDrift (đường GTR bị xoá, tạo lại) và TestSchedulingStatus. Sau chiến dịch: B5 trước/sau trên bench-b1, cùng image Capsule, đo phân bố PolicyReady theo đoạn.
