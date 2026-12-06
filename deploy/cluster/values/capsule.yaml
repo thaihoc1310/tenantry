@@ -44,3 +44,19 @@ global:
     kubectl:
       nodeSelector: *system
       tolerations: *tolerate-system
+
+# The managed hook refuses every write to an object labelled
+# projectcapsule.dev/managed-by=controller by anyone but Capsule, the garbage
+# collector's DELETE included: a QuantityLedger, owned by its quota, then
+# outlives its Tenant for good (capsule#2347, fixed upstream by #2348, not in
+# 0.15.2). The collector is let through, under either identity
+# kube-controller-manager may use.
+webhooks:
+  hooks:
+    managed:
+      matchConditions:
+        - name: not-the-garbage-collector
+          expression: >-
+            !(request.userInfo.username in [
+              'system:serviceaccount:kube-system:generic-garbage-collector',
+              'system:kube-controller-manager'])
