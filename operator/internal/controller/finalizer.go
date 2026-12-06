@@ -104,8 +104,13 @@ func (r *PlatformWorkspaceReconciler) finalize(ctx context.Context, ws *v1.Platf
 		}
 	}
 
-	// 4. The replication of the LimitRange, then the Tenant itself; owner
-	// references would remove both too, but in no particular order.
+	// 4. The replication of the LimitRange, once the Namespaces are gone:
+	// deleting it prunes its copies, NetworkPolicies included, from
+	// Namespaces still terminating. It is not waited for. Capsule's
+	// finalizer on it only prunes copies, now gone with their Namespaces,
+	// but its controller gets to it after a backlog of resyncs, minutes
+	// under load. Then the Tenant itself; owner references would remove
+	// both too, but in no particular order.
 	rep := &unstructured.Unstructured{}
 	rep.SetGroupVersionKind(render.ReplicationGVK)
 	switch err := r.Get(ctx, client.ObjectKey{Name: ws.Name}, rep); {
@@ -115,7 +120,6 @@ func (r *PlatformWorkspaceReconciler) finalize(ctx context.Context, ws *v1.Platf
 				return ctrl.Result{}, err
 			}
 		}
-		return progress("waiting for GlobalTenantResource " + ws.Name + " to go away")
 	case !apierrors.IsNotFound(err):
 		return ctrl.Result{}, err
 	}

@@ -2,6 +2,7 @@ package subreconciler
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -29,6 +30,9 @@ import (
 func Policy(ctx context.Context, c client.Client, scheme *runtime.Scheme, ws *v1.PlatformWorkspace, replicas *Replicas) (Result, *unstructured.Unstructured) {
 	const t = v1.ConditionPolicyReady
 	rep, err := ApplyReplication(ctx, c, scheme, ws)
+	if errors.Is(err, errReplicationTerminating) {
+		return waiting(t, "waiting for the deleted GlobalTenantResource "+ws.Name+" to go away"), nil
+	}
 	if err != nil {
 		return failure(t, err), nil
 	}
@@ -71,13 +75,21 @@ func Policy(ctx context.Context, c client.Client, scheme *runtime.Scheme, ws *v1
 // cache holds when it handles the Namespace's creation, and never looks
 // again; one applied later waits for its own reconcile, minutes under load
 // (docs/design/policy-ready-copies.md).
+// A deleted one still waiting for Capsule's finalizer is not applied:
+// the finalizer of a Workspace deleted under the same name does not wait
+// for it, and it carries that Workspace as its controller.
 func ApplyReplication(ctx context.Context, c client.Client, scheme *runtime.Scheme, ws *v1.PlatformWorkspace) (*unstructured.Unstructured, error) {
 	rep := render.Replication(ws)
 	if err := controllerutil.SetControllerReference(ws, rep, scheme); err != nil {
 		return nil, err
 	}
+	if live, err := readLive(ctx, c, rep); err == nil && live.GetDeletionTimestamp() != nil {
+		return nil, errReplicationTerminating
+	}
 	return rep, Apply(ctx, c, rep)
 }
+
+var errReplicationTerminating = errors.New("GlobalTenantResource being deleted")
 
 // replicated is PolicyReady's last check: the copies are in every Namespace.
 // While they are not, it looks again every replicaSoon, then replicaRetry

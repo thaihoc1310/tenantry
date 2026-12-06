@@ -275,30 +275,69 @@ func TestWorkspaceFinalizer(t *testing.T) {
 		c.Reason != v1.ReasonBlockedByFinalizer || !strings.Contains(c.Message, "acme-green-frontend") {
 		t.Errorf("Deleting condition %+v", c)
 	}
-	// 4. Namespace gone → replication deleted, then the Tenant (envtest has
-	// no garbage collector for owner references to matter) → 7. finalizer
-	// removed.
-	finishNamespaceDeletion(t, "acme-green-frontend")
-	reconcileOnce(t, r, "acme-green")
+	// 4. Namespace gone → replication deleted but not waited for: Capsule's
+	// finalizer (here a stand-in) keeps it; the Tenant goes in the same pass
+	// (envtest has no garbage collector for owner references to matter) →
+	// 7. finalizer removed, the replication still terminating.
 	rep := &unstructured.Unstructured{}
 	rep.SetGroupVersionKind(render.ReplicationGVK)
-	if err := testClient.Get(ctx, client.ObjectKey{Name: "acme-green"}, rep); !apierrors.IsNotFound(err) {
-		t.Fatalf("GlobalTenantResource still there: %v", err)
+	if err := testClient.Get(ctx, client.ObjectKey{Name: "acme-green"}, rep); err != nil {
+		t.Fatal(err)
 	}
-	if getTenant(t, "acme-green").GetDeletionTimestamp() != nil {
-		t.Error("Tenant deleted in the same pass as its replication")
+	rep.SetFinalizers([]string{capsuleStandIn})
+	if err := testClient.Update(ctx, rep); err != nil {
+		t.Fatal(err)
 	}
+	finishNamespaceDeletion(t, "acme-green-frontend")
 	reconcileOnce(t, r, "acme-green")
+	if err := testClient.Get(ctx, client.ObjectKey{Name: "acme-green"}, rep); err != nil || rep.GetDeletionTimestamp() == nil {
+		t.Fatalf("GlobalTenantResource not being deleted: %v", err)
+	}
 	tenant = &unstructured.Unstructured{}
 	tenant.SetGroupVersionKind(render.TenantGVK)
 	if err := testClient.Get(ctx, client.ObjectKey{Name: "acme-green"}, tenant); !apierrors.IsNotFound(err) {
-		t.Fatalf("Tenant still there: %v", err)
+		t.Fatalf("the Tenant waits for the replication: %v", err)
 	}
 	reconcileOnce(t, r, "acme-green")
 	if err := testClient.Get(ctx, client.ObjectKey{Name: "acme-green"}, &v1.PlatformWorkspace{}); !apierrors.IsNotFound(err) {
 		t.Errorf("PlatformWorkspace still there: %v", err)
 	}
+
+	// A Workspace made again under the same name waits for the old
+	// replication, which names the old one as its controller, then makes
+	// its own.
+	again := newWorkspace("acme-green")
+	if err := testClient.Create(ctx, again); err != nil {
+		t.Fatal(err)
+	}
+	reconcileOnce(t, r, "acme-green")
+	capsuleReconciles(t, "acme-green")
+	reconcileOnce(t, r, "acme-green")
+	if c := condition(getWorkspace(t, "acme-green"), v1.ConditionPolicyReady); c.Reason != subreconciler.ReasonProgressing ||
+		!strings.Contains(c.Message, "deleted GlobalTenantResource") {
+		t.Errorf("PolicyReady with the old replication terminating: %+v", c)
+	}
+	if err := testClient.Get(ctx, client.ObjectKey{Name: "acme-green"}, rep); err != nil {
+		t.Fatal(err)
+	}
+	rep.SetFinalizers(nil)
+	if err := testClient.Update(ctx, rep); err != nil {
+		t.Fatal(err)
+	}
+	reconcileOnce(t, r, "acme-green")
+	if err := testClient.Get(ctx, client.ObjectKey{Name: "acme-green"}, rep); err != nil || rep.GetDeletionTimestamp() != nil {
+		t.Fatalf("no new GlobalTenantResource: %v", err)
+	}
+	if refs := rep.GetOwnerReferences(); len(refs) != 1 || refs[0].UID != getWorkspace(t, "acme-green").UID {
+		t.Errorf("new GlobalTenantResource owned by %+v", refs)
+	}
+	if c := condition(getWorkspace(t, "acme-green"), v1.ConditionPolicyReady); c.Reason == subreconciler.ReasonRejected || c.Reason == subreconciler.ReasonApplyFailed {
+		t.Errorf("PolicyReady after the old replication went: %+v", c)
+	}
 }
+
+// capsuleStandIn stands for Capsule's finalizer on a GlobalTenantResource.
+const capsuleStandIn = "capsule.test/finalizer"
 
 // The quota: PolicyReady waits until Capsule's GlobalResourceQuota carries
 // the Workspace's hard, and its usage becomes status.usage.
