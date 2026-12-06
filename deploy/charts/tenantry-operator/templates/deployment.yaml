@@ -51,6 +51,11 @@ spec:
             - --metrics-bind-address=:8443
             {{- end }}
             - --zap-encoder=json
+          {{- with include "tenantry-operator.goMemLimit" . }}
+          env:
+            - name: GOMEMLIMIT
+              value: {{ . }}
+          {{- end }}
           ports:
             - name: probes
               containerPort: 8081

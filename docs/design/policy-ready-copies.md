@@ -74,6 +74,8 @@ Mã nguồn Capsule v0.15.2 khớp với giả thuyết:
 
 Thay đổi: controller gọi `subreconciler.ApplyReplication` (chỉ render.Replication kèm owner ref) ngay trước bước Namespaces. Lỗi ở lần apply này bị bỏ qua, vì bước policy apply lại trong cùng pass và báo lỗi. Thứ tự các bước còn lại giữ nguyên. Không chuyển cả `Policy` lên trước: trước khi có Namespace, phép kiểm bản sao đúng một cách rỗng. `Policy` vẫn kiểm status và bản sao sau bước Namespaces. Lần apply thứ hai trong `Policy` bị memo của `Apply` bỏ qua (cùng nội dung, cùng resourceVersion), chỉ tốn một lần đọc cache.
 
+Ngoại lệ hiếm: tạo lại Workspace trùng tên khi GTR của Workspace cũ còn Terminating (finalizer không còn chờ GTR, xem IMPLEMENTATION-PLAN §4.3). `ApplyReplication` không apply lên GTR đang xoá và trả `errReplicationTerminating`; lần gọi sớm bỏ lỗi này, nên các Namespace của Workspace mới có trước GTR của nó. Kết quả vẫn đúng: `Policy` báo `PolicyReady=False` reason `Progressing` tới khi GTR cũ mất, rồi apply GTR mới, và bản sao đến qua reconcile của GTR (chậm hơn đường namespace-trigger).
+
 ## Kiểm thử
 
 Unit trong policy_test.go, với client giả có hoặc không có bản sao:
