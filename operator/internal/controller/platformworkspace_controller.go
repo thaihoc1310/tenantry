@@ -94,6 +94,10 @@ func (r *PlatformWorkspaceReconciler) Reconcile(ctx context.Context, req ctrl.Re
 	if tenantRes.Condition.Reason == subreconciler.ReasonApplyFailed {
 		return ctrl.Result{}, r.fail(ctx, before, ws, tenantRes.Condition)
 	}
+	// The replication goes before the Namespaces, so that Capsule copies
+	// into a new Namespace at once (ApplyReplication). An error is the
+	// policy step's to report, which applies it again below.
+	_, _ = subreconciler.ApplyReplication(ctx, r.Client, r.Scheme(), ws)
 	// 3. namespaces, folded into CapsuleTenantReady: the Tenant must exist
 	// for Capsule to accept them.
 	results := []subreconciler.Result{tenantRes, computeRes}

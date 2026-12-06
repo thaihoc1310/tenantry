@@ -2,12 +2,15 @@ package controller
 
 import (
 	"context"
+	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	v1 "github.com/thaihoc1310/tenantry/operator/api/v1alpha1"
@@ -16,7 +19,8 @@ import (
 )
 
 // Capsule losing its own race on a new Namespace (AlreadyExists) does not
-// degrade a Ready Workspace; a real replication error does.
+// degrade a Ready Workspace: its copies are there, so it stays Ready. A real
+// replication error degrades it.
 func TestReplicationRaceDoesNotDegrade(t *testing.T) {
 	needEnv(t)
 	ctx := context.Background()
@@ -56,7 +60,7 @@ func TestReplicationRaceDoesNotDegrade(t *testing.T) {
 	failWith(`apply failed for item 0/raw-0: creating target: limitranges "tenantry-defaults" already exists`)
 	reconcileOnce(t, r, "acme-race")
 	ws = getWorkspace(t, "acme-race")
-	if c := condition(ws, v1.ConditionPolicyReady); c.Reason != subreconciler.ReasonProgressing || ws.Status.Phase == v1.PhaseDegraded {
+	if c := condition(ws, v1.ConditionPolicyReady); c.Status != metav1.ConditionTrue || ws.Status.Phase != v1.PhaseReady {
 		t.Errorf("Capsule's own race: %+v, phase %s", c, ws.Status.Phase)
 	}
 	failWith("apply failed for item 0/raw-0: admission webhook denied the request")
@@ -151,7 +155,9 @@ func TestReplicationRaceTrustsCopies(t *testing.T) {
 		t.Errorf("a real error: %+v, phase %s", c, phase)
 	}
 
-	// A race with a Namespace still missing its copies: wait for them.
+	// From generation 2 on a race is not enough: the copies may still have
+	// the old content, so wait for Capsule's Ready on the current spec; then
+	// the copies of a new Namespace are still waited for.
 	ws := getWorkspace(t, "acme-trust")
 	ws.Spec.Namespaces = []string{"frontend", "backend"}
 	if err := testClient.Update(ctx, ws); err != nil {
@@ -159,11 +165,63 @@ func TestReplicationRaceTrustsCopies(t *testing.T) {
 	}
 	reconcileOnce(t, r, "acme-trust") // creates acme-trust-backend
 	status(0, race)
+	if c, _ := policy(); c.Reason != subreconciler.ReasonProgressing || !strings.Contains(c.Message, "reconcile") {
+		t.Errorf("generation 2, race only: %+v", c)
+	}
+	rep = &unstructured.Unstructured{}
+	rep.SetGroupVersionKind(render.ReplicationGVK)
+	if err := testClient.Get(ctx, client.ObjectKey{Name: "acme-trust"}, rep); err != nil {
+		t.Fatal(err)
+	}
+	ready := readyCondition()
+	ready["observedGeneration"] = rep.GetGeneration()
+	rep.Object["status"] = map[string]any{"size": int64(0), "observedGeneration": rep.GetGeneration(), "conditions": []any{ready}}
+	if err := testClient.Status().Update(ctx, rep); err != nil {
+		t.Fatal(err)
+	}
 	if c, _ := policy(); c.Reason != subreconciler.ReasonProgressing || !strings.Contains(c.Message, "acme-trust-backend") {
-		t.Errorf("race with a copy missing: %+v", c)
+		t.Errorf("generation 2 Ready, a copy missing: %+v", c)
 	}
 	capsuleReplicates(t, "acme-trust")
 	if c, phase := policy(); c.Status != metav1.ConditionTrue || phase != v1.PhaseReady {
-		t.Errorf("race, then every copy: %+v, phase %s", c, phase)
+		t.Errorf("generation 2 Ready, then every copy: %+v, phase %s", c, phase)
+	}
+}
+
+// applyOrder records the kind of every object applied, in order.
+type applyOrder struct {
+	client.Client
+	kinds []string
+}
+
+func (a *applyOrder) Apply(ctx context.Context, obj runtime.ApplyConfiguration, opts ...client.ApplyOption) error {
+	raw, err := json.Marshal(obj)
+	if err != nil {
+		return err
+	}
+	var head struct{ Kind string }
+	if err := json.Unmarshal(raw, &head); err != nil {
+		return err
+	}
+	a.kinds = append(a.kinds, head.Kind)
+	return a.Client.Apply(ctx, obj, opts...)
+}
+
+// The first pass applies the GlobalTenantResource before the first
+// Namespace: Capsule's namespace-trigger copies into a new Namespace only
+// the replications it already knows of (docs/design/policy-ready-copies.md).
+func TestReplicationBeforeNamespaces(t *testing.T) {
+	needEnv(t)
+	ctx := context.Background()
+	r := newWorkspaceReconciler()
+	order := &applyOrder{Client: testClient}
+	r.Client = order
+	if err := testClient.Create(ctx, newWorkspace("acme-order")); err != nil {
+		t.Fatal(err)
+	}
+	reconcileOnce(t, r, "acme-order")
+	rep, ns := slices.Index(order.kinds, "GlobalTenantResource"), slices.Index(order.kinds, "Namespace")
+	if rep < 0 || ns < 0 || rep > ns {
+		t.Errorf("applied %v: want the GlobalTenantResource before the first Namespace", order.kinds)
 	}
 }
