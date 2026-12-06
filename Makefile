@@ -195,6 +195,10 @@ operator-chart-lint: ## Lint and render the operator chart, and check its RBAC a
 		assert all(s["name"] == "tenantry-operator" for s in bound), "only the operator is bound to a role: the probe has no right"; \
 		token = [d for d in docs if d["kind"] == "Role"]; \
 		assert [d["rules"] for d in token] == [[{"apiGroups": [""], "resources": ["serviceaccounts/token"], "resourceNames": ["tenantry-proxy-probe"], "verbs": ["create"]}]], "the only Role creates the probe token"'
+	@# GOMEMLIMIT: 90 % of the memory limit, refused unless whole Mi or Gi.
+	@helm template tenantry-operator $(OPERATOR_CHART) | grep -qx '              value: 1843MiB' || { echo "GOMEMLIMIT is not 1843MiB for 2Gi"; exit 1; }
+	@helm template tenantry-operator $(OPERATOR_CHART) --set resources.limits.memory=512Mi | grep -qx '              value: 460MiB' || { echo "GOMEMLIMIT is not 460MiB for 512Mi"; exit 1; }
+	@for m in 1.5Gi 2G 2048; do ! helm template tenantry-operator $(OPERATOR_CHART) --set resources.limits.memory=$$m >/dev/null 2>&1 || { echo "memory limit $$m rendered a GOMEMLIMIT"; exit 1; }; done
 	@diff -r $(OPERATOR)/config/crd/bases $(OPERATOR_CHART)/files/crds && diff $(OPERATOR)/config/rbac/role.yaml $(OPERATOR_CHART)/files/role.yaml || { echo "chart is behind operator/config: run make operator-generate"; exit 1; }
 
 .PHONY: operator-isolation

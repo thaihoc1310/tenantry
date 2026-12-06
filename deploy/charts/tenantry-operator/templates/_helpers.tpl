@@ -10,10 +10,12 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version }}
 runtime collects harder before the kernel kills it; empty without a limit. */}}
 {{- define "tenantry-operator.goMemLimit" -}}
 {{- with (dig "limits" "memory" "" .Values.resources) | toString -}}
+{{- if not (regexMatch "^[0-9]+(Mi|Gi)$" .) -}}
+{{- fail "resources.limits.memory must be a whole number of Mi or Gi" -}}
+{{- end -}}
 {{- $mi := 0 -}}
 {{- if hasSuffix "Gi" . -}}{{- $mi = mul (trimSuffix "Gi" . | atoi) 1024 -}}
-{{- else if hasSuffix "Mi" . -}}{{- $mi = trimSuffix "Mi" . | atoi -}}
-{{- else -}}{{- fail "resources.limits.memory must be in Mi or Gi" -}}
+{{- else -}}{{- $mi = trimSuffix "Mi" . | atoi -}}
 {{- end -}}
 {{- div (mul $mi 9) 10 }}MiB
 {{- end -}}
