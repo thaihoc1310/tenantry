@@ -81,7 +81,7 @@ func TestReplicationRace(t *testing.T) {
 // replication's Ready, which Capsule writes minutes behind them under load
 // (docs/design/policy-ready-copies.md). Its status still fails an item error
 // other than Capsule's own race, fails a race older than 2 minutes while
-// copies are missing, and from generation 2 on waits for a report on the
+// copies are missing, and from generation 2 on waits for Ready on the
 // current spec.
 func TestPolicyTrustsCopies(t *testing.T) {
 	at := time.Date(2026, 12, 6, 8, 0, 0, 0, time.UTC)
@@ -135,7 +135,8 @@ func TestPolicyTrustsCopies(t *testing.T) {
 		"5b generation 2, no report":               {gtr(2, 0, isReady(), 0), true, ReasonProgressing},
 		"5c generation 2 reconciling":              {gtr(2, 2, notReady("Reconciling"), 0), true, ReasonProgressing},
 		"6 generation 2 Ready":                     {gtr(2, 2, isReady(), 0), true, "True"},
-		"6b generation 2, race only, copies there": {gtr(2, 2, notReady("Failed"), 0, race), true, "True"},
+		"6b generation 2, race only, copies there": {gtr(2, 2, notReady("Failed"), 0, race), true, ReasonProgressing},
+		"6c generation 2, webhook error":           {gtr(2, 2, notReady("Failed"), 0, webhook), true, ReasonCapsuleNotReady},
 	} {
 		ns := tenantNamespace("acme-solar-web", "uid-web")
 		objs := []client.Object{ns}

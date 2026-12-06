@@ -22,7 +22,7 @@ Thứ tự trong `Policy`, phần GTR:
 1. Apply GTR như hiện nay.
 2. Đọc status GTR, xếp vào một trong ba loại:
    - **Lỗi thật**: status quan sát generation hiện tại (`status.observedGeneration` và `observedGeneration` của điều kiện, nếu có, đều bằng generation), Ready=False, reason khác `Reconciling`, và có ít nhất một item lỗi với message không thuộc `raceMessages`. Kết quả: `failed(ReasonCapsuleNotReady)` như hiện nay, kèm message của item. Tuổi của status không xét ở đây.
-   - **Spec chưa được quan sát**: `generation > 1` và (`status.observedGeneration` khác generation, hoặc Ready chưa True). Kết quả: chờ như hiện nay (`capsuleReady`, kể cả lối thoát `raceOnly`). Xem phần "Spec đổi".
+   - **Spec chưa được quan sát**: `generation > 1` và (`status.observedGeneration` khác generation, hoặc Ready chưa True). Kết quả: chờ tới khi Capsule báo Ready=True cho generation hiện tại. Race không đủ: race có thể đã giữ lại bản sao nội dung cũ. Lỗi không phải race vẫn xét trước, ở loại thứ nhất. Xem phần "Spec đổi".
    - **Còn lại**: chưa có status, chưa có điều kiện, `Reconciling`, Ready=False chỉ vì race (bất kể tuổi), Ready=False mà không item nào lỗi (điều kiện chậm hơn item), hoặc Ready=True. Không chờ, đi tiếp.
 3. Phần GlobalResourceQuota giữ nguyên (`capsuleReady(quota)` và so hard). Số đo không cho thấy nó chậm.
 4. `replicated` → `Replicas.Missing` quyết định. Nếu đủ bản sao: Ready. Nếu còn thiếu và status GTR (generation hiện tại) chỉ báo race nhưng đã cũ hơn `replicationRaceGrace`: `failed(ReasonCapsuleNotReady)` như hôm nay, vì Capsule kẹt thật. Nếu còn thiếu mà chưa tới mức đó: chờ, nhìn lại theo `replicaSoon`/`replicaRetry`.
@@ -40,7 +40,7 @@ Khi `replicas == nil` (chỉ có trong test cũ), giữ đường chờ status n
 
 Có hai cách:
 
-- **(A) Bắt buộc observedGeneration khi generation > 1** (đề xuất). Generation 1 là spec đầu tiên của GTR: mọi bản sao của GTR đó đều được tạo từ spec này, nên có mặt là đủ. Từ generation 2 trở đi (Apply đổi spec; Apply không đổi nội dung thì không tăng generation), giữ đường chờ status hiện nay. Diff nhỏ, không cần chuẩn hoá. Đường tạo Workspace, tức đường benchmark đo, luôn là generation 1. Cái giá: một lần đổi spec ở cụm nhiều GTR sẽ chờ status tụt hậu như hôm nay, vài phút với n lớn.
+- **(A) Bắt buộc observedGeneration khi generation > 1** (đề xuất). Generation 1 là spec đầu tiên của GTR: mọi bản sao của GTR đó đều được tạo từ spec này, nên có mặt là đủ. Từ generation 2 trở đi (Apply đổi spec; Apply không đổi nội dung thì không tăng generation), chờ Ready=True của generation hiện tại. Diff nhỏ, không cần chuẩn hoá. Đường tạo Workspace, tức đường benchmark đo, luôn là generation 1. Cái giá: một lần đổi spec ở cụm nhiều GTR sẽ chờ status tụt hậu như hôm nay, vài phút với n lớn.
 - **(B) So nội dung** bằng annotation băm: operator ghi `tenantry.io/render-hash` (băm của chính item) vào metadata của từng rawItem, `Missing` so annotation của bản sao với băm hiện tại, và khoá nhớ thêm băm. Chính xác cho mọi generation và tránh phải so spec có giá trị mặc định do apiserver điền (NetworkPolicy `policyTypes` và `protocol`, LimitRange tự điền `defaultRequest`, quantity "500m"/"0.5"). Cần kiểm trước là Capsule 0.15.2 giữ annotation của rawItem trên bản sao. So spec trực tiếp không có băm thì không đề xuất: dễ lệch mãi vì giá trị mặc định, Workspace kẹt Provisioning.
 
 Đề xuất làm (A) trước. Làm (B) khi việc đổi spec trên cụm lớn trở thành vấn đề thật.
@@ -73,5 +73,6 @@ Unit trong policy_test.go, với client giả có hoặc không có bản sao:
 4c. Generation 1, Ready=False chỉ vì race, quá 2 phút, thiếu bản sao → `CapsuleNotReady`.
 5. Generation 2, `observedGeneration` 1, bản sao đủ → chờ.
 6. Generation 2, `observedGeneration` 2, Ready=True, bản sao đủ → Ready.
+6b. Generation 2, `observedGeneration` 2, Ready=False chỉ vì race, bản sao đủ → chờ (bản sao có thể là nội dung cũ).
 
 Envtest hiện có giữ nguyên. Trên lab chạy TestDrift (đường GTR bị xoá, tạo lại) và TestSchedulingStatus. Sau chiến dịch: B5 trước/sau trên bench-b1, cùng image Capsule, đo phân bố PolicyReady theo đoạn.

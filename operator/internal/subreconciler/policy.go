@@ -146,8 +146,9 @@ func replicationRace(obj *unstructured.Unstructured, cond map[string]any) (retry
 // load (C4 on bench-b1: p50 196 s at 300 replications, while the copies were
 // there after 16 s). So the status holds PolicyReady back only to fail on an
 // item error other than Capsule's own race, and, from generation 2 on, until
-// Capsule reports on the current spec: copies being there says nothing of
-// their content, while every copy of generation 1 comes from that spec.
+// Capsule reports Ready on the current spec: copies being there says nothing
+// of their content (a race may have kept an old one), while every copy of
+// generation 1 comes from that spec.
 func replicationGate(t string, rep *unstructured.Unstructured, what string) (Result, bool) {
 	cond, current, reported := replicationReady(rep)
 	if current && cond != nil && cond["status"] != "True" && cond["reason"] != capsuleReconciling {
@@ -155,7 +156,7 @@ func replicationGate(t string, rep *unstructured.Unstructured, what string) (Res
 			return failed(t, ReasonCapsuleNotReady, fmt.Sprintf("Capsule: %s: %v: %v: %s", what, cond["reason"], cond["message"], strings.Join(messages, "; "))), true
 		}
 	}
-	if rep.GetGeneration() > 1 && (!reported || cond == nil || cond["reason"] == capsuleReconciling) {
+	if rep.GetGeneration() > 1 && (!reported || cond == nil || cond["status"] != "True") {
 		return waiting(t, "waiting for Capsule to reconcile "+what), true
 	}
 	return Result{}, false

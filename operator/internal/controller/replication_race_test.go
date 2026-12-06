@@ -152,7 +152,9 @@ func TestReplicationRaceTrustsCopies(t *testing.T) {
 		t.Errorf("a real error: %+v, phase %s", c, phase)
 	}
 
-	// A race with a Namespace still missing its copies: wait for them.
+	// From generation 2 on a race is not enough: the copies may still have
+	// the old content, so wait for Capsule's Ready on the current spec; then
+	// the copies of a new Namespace are still waited for.
 	ws := getWorkspace(t, "acme-trust")
 	ws.Spec.Namespaces = []string{"frontend", "backend"}
 	if err := testClient.Update(ctx, ws); err != nil {
@@ -160,11 +162,25 @@ func TestReplicationRaceTrustsCopies(t *testing.T) {
 	}
 	reconcileOnce(t, r, "acme-trust") // creates acme-trust-backend
 	status(0, race)
+	if c, _ := policy(); c.Reason != subreconciler.ReasonProgressing || !strings.Contains(c.Message, "reconcile") {
+		t.Errorf("generation 2, race only: %+v", c)
+	}
+	rep = &unstructured.Unstructured{}
+	rep.SetGroupVersionKind(render.ReplicationGVK)
+	if err := testClient.Get(ctx, client.ObjectKey{Name: "acme-trust"}, rep); err != nil {
+		t.Fatal(err)
+	}
+	ready := readyCondition()
+	ready["observedGeneration"] = rep.GetGeneration()
+	rep.Object["status"] = map[string]any{"size": int64(0), "observedGeneration": rep.GetGeneration(), "conditions": []any{ready}}
+	if err := testClient.Status().Update(ctx, rep); err != nil {
+		t.Fatal(err)
+	}
 	if c, _ := policy(); c.Reason != subreconciler.ReasonProgressing || !strings.Contains(c.Message, "acme-trust-backend") {
-		t.Errorf("race with a copy missing: %+v", c)
+		t.Errorf("generation 2 Ready, a copy missing: %+v", c)
 	}
 	capsuleReplicates(t, "acme-trust")
 	if c, phase := policy(); c.Status != metav1.ConditionTrue || phase != v1.PhaseReady {
-		t.Errorf("race, then every copy: %+v, phase %s", c, phase)
+		t.Errorf("generation 2 Ready, then every copy: %+v, phase %s", c, phase)
 	}
 }
