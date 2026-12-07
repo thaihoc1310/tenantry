@@ -76,8 +76,12 @@ const (
 )
 
 // nudge asks Capsule to reconcile the replication now instead of at its next
-// resync (render.ReplicationResync, 10 min): a merge patch of the annotation
-// only, which leaves the generation alone. At most once per nudgeEvery per
+// resync (render.ReplicationResync, 10 min), when a race holds generation 2
+// or later (raceHeld): a merge patch of the annotation only, which leaves the
+// generation alone. Copies still missing are not nudged: the operator cannot
+// tell missing from late, and under load that would bring the 60 s resync
+// back on exactly the replications Capsule is behind on
+// (docs/design/policy-ready-copies.md). At most once per nudgeEvery per
 // Workspace. The time is remembered here (dropped once every copy is there,
 // or by Forget; lost on a restart, which costs at most one nudge more), not
 // read back from the annotation:

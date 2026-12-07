@@ -111,9 +111,6 @@ func replicated(ctx context.Context, c client.Client, ws *v1.PlatformWorkspace, 
 		if detail, stuck := raceStuck(rep); stuck {
 			return failed(t, ReasonCapsuleNotReady, fmt.Sprintf("Capsule: LimitRange replication %s: %s; still missing %s", rep.GetName(), detail, missing)), quota
 		}
-		if again == replicaRetry {
-			replicas.nudge(ctx, c, ws, rep, "copies missing for over "+replicaSoonFor.String())
-		}
 		r := waiting(t, "waiting for Capsule to copy the Namespace defaults into "+missing)
 		r.Wait, r.After = false, again
 		return r, quota

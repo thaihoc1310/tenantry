@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -13,10 +12,9 @@ import (
 	"github.com/thaihoc1310/tenantry/operator/internal/render"
 )
 
-// Copies missing past replicaSoonFor nudge the replication: the annotation
-// at the current time, at most once a minute, also after Capsule has
-// deleted it. Copies there, or a wait under a minute, nudge nothing; a
-// failed nudge leaves the result as it was.
+// A nudge sets the annotation at the current time, at most once a minute,
+// also after Capsule has deleted it; a fresh annotation counts as a nudge.
+// Copies missing, however long, nudge nothing; a failed nudge changes nothing.
 func TestReplicationNudge(t *testing.T) {
 	ctx := context.Background()
 	t0 := time.Date(2026, 12, 7, 13, 0, 0, 0, time.UTC)
@@ -43,72 +41,53 @@ func TestReplicationNudge(t *testing.T) {
 		}
 		return u
 	}
+
+	// Copies missing for an hour: waiting, no nudge.
+	r.waiting = map[string]time.Time{ws.Name: t0.Add(-time.Hour)}
+	if res, _ := replicated(ctx, cl, ws, live(), r, nil); res.Condition.Reason != ReasonProgressing || res.After != replicaRetry || patches != 0 {
+		t.Errorf("copies missing: %+v after %v, %d nudges; want Progressing after %v, none", res.Condition, res.After, patches, replicaRetry)
+	}
+
 	step := func(name string, d time.Duration, wantPatches int) {
 		t.Helper()
 		at = t0.Add(d)
-		res, _ := replicated(ctx, cl, ws, live(), r, nil)
-		if res.Condition.Reason != ReasonProgressing {
-			t.Errorf("%s: %+v, want Progressing", name, res.Condition)
-		}
+		r.nudge(ctx, cl, ws, live(), "test")
 		if patches != wantPatches {
 			t.Errorf("%s: %d nudges, want %d", name, patches, wantPatches)
 		}
 	}
-
-	step("first look", 0, 0)
-	step("under a minute", 50*time.Second, 0)
-	step("past replicaSoonFor", 61*time.Second, 1)
+	step("first", 0, 1)
 	if got := live().GetAnnotations()[reconcileAnnotation]; got != at.UTC().Format(time.RFC3339Nano) {
 		t.Errorf("annotation %q, want the time of the nudge", got)
 	}
 	if g := live().GetGeneration(); g != 1 {
 		t.Errorf("generation %d after the nudge", g)
 	}
-	step("30 s later", 91*time.Second, 1)
+	step("30 s later", 30*time.Second, 1)
 	// Capsule reconciles and deletes the annotation; the Workspace wakes.
 	u := live()
 	u.SetAnnotations(nil)
 	if err := cl.Update(ctx, u); err != nil {
 		t.Fatal(err)
 	}
-	step("annotation deleted, 40 s after", 101*time.Second, 1)
-	step("a minute after", 122*time.Second, 2)
+	step("annotation deleted, 40 s after", 40*time.Second, 1)
+	step("a minute after", 61*time.Second, 2)
 
 	// Another process nudged a moment ago: not again.
-	r2 := &Replicas{Reader: cl}
-	r2.waiting = map[string]time.Time{ws.Name: at.Add(-2 * time.Minute)}
 	fresh := live()
 	fresh.SetAnnotations(map[string]string{reconcileAnnotation: at.Add(-10 * time.Second).Format(time.RFC3339Nano)})
-	if res, _ := replicated(ctx, cl, ws, fresh, r2, nil); res.Condition.Reason != ReasonProgressing || patches != 2 {
-		t.Errorf("fresh annotation: %+v, %d nudges, want 2", res.Condition, patches)
+	(&Replicas{Reader: cl}).nudge(ctx, cl, ws, fresh, "test")
+	if patches != 2 {
+		t.Errorf("fresh annotation: %d nudges, want 2", patches)
 	}
 
-	// The copies there: no nudge, however long the wait was.
-	there := replicaClient(t, ns, rep.DeepCopy())
-	for _, it := range items(rep) {
-		obj := &unstructured.Unstructured{}
-		obj.SetGroupVersionKind(it.gvk)
-		obj.SetName(it.name)
-		obj.SetNamespace(ns.Name)
-		if err := there.Create(ctx, obj); err != nil {
-			t.Fatal(err)
-		}
-	}
-	thereCount := 0
-	thereCl := interceptor.NewClient(there.(client.WithWatch), interceptor.Funcs{Patch: func(context.Context, client.WithWatch, client.Object, client.Patch, ...client.PatchOption) error {
-		thereCount++
-		return nil
-	}})
-	r3 := &Replicas{Reader: thereCl, waiting: map[string]time.Time{ws.Name: at.Add(-time.Hour)}}
-	if res, _ := replicated(ctx, thereCl, ws, rep, r3, nil); res.Condition.Status != metav1.ConditionTrue || thereCount != 0 {
-		t.Errorf("copies there: %+v, %d nudges", res.Condition, thereCount)
-	}
-
-	// The replication gone: the nudge fails, the Workspace still waits.
+	// The replication gone: the patch fails, nothing panics, the next try
+	// still waits its minute.
 	gone := replicaClient(t, ns)
-	r4 := &Replicas{Reader: gone, waiting: map[string]time.Time{ws.Name: at.Add(-2 * time.Minute)}}
-	if res, _ := replicated(ctx, gone, ws, rep, r4, nil); res.Condition.Reason != ReasonProgressing || res.After != replicaRetry {
-		t.Errorf("failed nudge: %+v after %v, want Progressing after %v", res.Condition, res.After, replicaRetry)
+	r4 := &Replicas{Reader: gone}
+	r4.nudge(ctx, gone, ws, rep, "test")
+	if _, seen := r4.nudged[ws.Name]; !seen {
+		t.Error("a failed nudge is not remembered")
 	}
 }
 
