@@ -64,7 +64,8 @@ func TestReplicationRace(t *testing.T) {
 		"already exists and conflict": {gtr(10*time.Second, raced, conflict), ReasonProgressing},
 		"another error":               {gtr(10*time.Second, raced, "apply failed for item 0/raw-2: admission webhook denied"), ReasonCapsuleNotReady},
 		"condition behind its items":  {gtr(10 * time.Second), ReasonProgressing},
-		"race past 2 minutes":         {gtr(3*time.Minute, raced), ReasonCapsuleNotReady},
+		"race for 3 minutes":          {gtr(3*time.Minute, raced), ReasonProgressing}, // within one resync
+		"race past the grace":         {gtr(replicationRaceGrace+time.Minute, raced), ReasonCapsuleNotReady},
 	} {
 		res, done := capsuleReady("PolicyReady", c.obj, "LimitRange replication x")
 		if done || res.Condition.Reason != c.want {
@@ -129,7 +130,8 @@ func TestPolicyTrustsCopies(t *testing.T) {
 		"3 webhook error":                          {gtr(1, 1, notReady("Failed"), 0, race, webhook), true, ReasonCapsuleNotReady},
 		"4 behind its items for 3 min, copies":     {gtr(1, 1, notReady("Failed"), 3*time.Minute), true, "True"},
 		"4b race for 3 min, copies there":          {gtr(1, 1, notReady("Failed"), 3*time.Minute, race), true, "True"},
-		"4c race for 3 min, copies missing":        {gtr(1, 1, notReady("Failed"), 3*time.Minute, race), false, ReasonCapsuleNotReady},
+		"4c race past the grace, copies missing":   {gtr(1, 1, notReady("Failed"), replicationRaceGrace+time.Minute, race), false, ReasonCapsuleNotReady},
+		"4e race for 3 min, copies missing":        {gtr(1, 1, notReady("Failed"), 3*time.Minute, race), false, ReasonProgressing},
 		"4d race for 10 s, copies missing":         {gtr(1, 1, notReady("Failed"), 10*time.Second, race), false, ReasonProgressing},
 		"5 generation 2, report about 1":           {gtr(2, 1, isReady(), 0), true, ReasonProgressing},
 		"5b generation 2, no report":               {gtr(2, 0, isReady(), 0), true, ReasonProgressing},

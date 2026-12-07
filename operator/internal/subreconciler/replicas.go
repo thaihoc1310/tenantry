@@ -18,7 +18,10 @@ import (
 
 // replicaSoon is how often a Workspace waiting for Capsule to copy its
 // LimitRange and NetworkPolicies into a new Namespace looks again: the copies
-// came 0 to 11 s after the Namespace on the lab (docs/report/namespace-latency.md).
+// came 0 to 11 s after the Namespace on the lab (docs/report/namespace-latency.md),
+// about 17 s at the Capsule QPS ceiling (bench-b1, C4-after). They come from
+// Capsule's namespace-trigger, on the Namespace event, not from the
+// GlobalTenantResource's resync, so these do not follow render.ReplicationResync.
 // Past replicaSoonFor of waiting, Capsule is not keeping up or not copying
 // at all, and the Workspace looks again every replicaRetry instead.
 const (

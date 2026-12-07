@@ -658,4 +658,15 @@ func TestWorkspaceSkipsUnchangedApplies(t *testing.T) {
 	if counting.applies == 0 {
 		t.Error("nothing applied after the memory was dropped")
 	}
+	// The replication applied again, unchanged, stays at generation 1 with
+	// the resyncPeriod as rendered: a generation 2 would make PolicyReady wait
+	// for Capsule's status (replicationGate).
+	rep := &unstructured.Unstructured{}
+	rep.SetGroupVersionKind(render.ReplicationGVK)
+	if err := testClient.Get(ctx, client.ObjectKey{Name: "acme-noop"}, rep); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, _ := unstructured.NestedString(rep.Object, "spec", "resyncPeriod"); got != render.ReplicationResync.String() || rep.GetGeneration() != 1 {
+		t.Errorf("replication resyncPeriod %q, generation %d; want %q at generation 1", got, rep.GetGeneration(), render.ReplicationResync.String())
+	}
 }

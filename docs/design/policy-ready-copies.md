@@ -34,7 +34,7 @@ Hai thay đổi so với hôm nay, cả hai cùng lý do: status tụt hậu kh�
 
 Khi `replicas == nil` (chỉ có trong test cũ), giữ đường chờ status như hiện nay.
 
-Đánh đổi đã chấp nhận: từ generation 2 trở đi, một race kẹt quá 2 phút vẫn hiện Progressing ("waiting for Capsule to reconcile") thay vì `CapsuleNotReady` qua `raceStuck`, vì cổng generation 2 chặn trước bước kiểm bản sao. Capsule resync mỗi 60 s nên tạm chấp nhận được.
+Đánh đổi đã chấp nhận: từ generation 2 trở đi, một race kẹt quá hạn vẫn hiện Progressing ("waiting for Capsule to reconcile") thay vì `CapsuleNotReady` qua `raceStuck`, vì cổng generation 2 chặn trước bước kiểm bản sao. Lúc viết, Capsule resync mỗi 60 s nên tạm chấp nhận được; từ khi đặt `resyncPeriod` 10 phút (mục dưới), cổng này giữ tối đa một chu kỳ resync cộng jitter, khoảng 11 phút.
 
 ### Spec đổi: có mặt chưa đủ chứng minh bản sao là bản mới
 
@@ -85,9 +85,23 @@ Unit trong policy_test.go, với client giả có hoặc không có bản sao:
 3. Generation 1, Ready=False, item lỗi webhook → `CapsuleNotReady`.
 4. Generation 1, Ready=False, không item lỗi, quá 2 phút, bản sao đủ → Ready (hôm nay là lỗi).
 4b. Generation 1, Ready=False chỉ vì race, quá 2 phút, bản sao đủ → Ready (hôm nay là lỗi).
-4c. Generation 1, Ready=False chỉ vì race, quá 2 phút, thiếu bản sao → `CapsuleNotReady`.
+4c. Generation 1, Ready=False chỉ vì race, quá hạn `replicationRaceGrace`, thiếu bản sao → `CapsuleNotReady`.
+4e. Generation 1, Ready=False chỉ vì race, 3 phút (trong một chu kỳ resync), thiếu bản sao → chờ.
 5. Generation 2, `observedGeneration` 1, bản sao đủ → chờ.
 6. Generation 2, `observedGeneration` 2, Ready=True, bản sao đủ → Ready.
 6b. Generation 2, `observedGeneration` 2, Ready=False chỉ vì race, bản sao đủ → chờ (bản sao có thể là nội dung cũ).
 
 Envtest: TestReplicationBeforeNamespaces ghi thứ tự Apply của pass đầu tiên và đòi GTR đứng trước Namespace đầu tiên; bỏ dòng ApplyReplication thì test đỏ (Tenant, Namespace, GlobalTenantResource). Các envtest khác giữ nguyên. Trên lab chạy TestDrift (đường GTR bị xoá, tạo lại) và TestSchedulingStatus. Sau chiến dịch: B5 trước/sau trên bench-b1, cùng image Capsule, đo phân bố PolicyReady theo đoạn.
+
+## resyncPeriod của GlobalTenantResource (after2, 07/12)
+
+`render.Replication` đặt `spec.resyncPeriod` = `render.ReplicationResync` (10 phút, ghi dạng `10m0s` như `metav1.Duration` in ra, để Capsule ghi lại spec không đổi gì). Lý do: ở vài trăm GTR, riêng các lần resync 60 s mặc định đã lấp đầy QPS client mà các webhook đọc Namespace của Capsule dùng chung (B5-after: ba webhook đó ghim ở QPS 40 từ λ 0,05). Namespace mới không chờ resync: namespace-trigger của Capsule sao chép theo sự kiện Namespace (C4-after: bản sao ~17 s sau khi tạo).
+
+Cái chờ resync là status. Controller GTR của Capsule 0.15.2 ghi lỗi item vào status rồi không trả lỗi cho controller-runtime, nên không có requeue sớm; nó chỉ xem lại ở lần resync kế (chu kỳ + tới 10 % jitter), khi spec đổi, hoặc khi Tenant đổi selector. Kéo theo:
+
+- `replicationRaceGrace` = 1,1 × `ReplicationResync` + 1 phút (12 phút): một race chỉ thành `CapsuleNotReady` khi bản sao còn thiếu sau trọn một chu kỳ resync. Hạn 2 phút cũ sẽ báo sai `CapsuleNotReady` cho Namespace mới của Workspace có status race cũ.
+- `replicaSoon`/`replicaSoonFor`/`replicaRetry` giữ nguyên: chúng là nhịp hỏi lại bản sao, mà bản sao đến từ namespace-trigger chứ không từ resync.
+- Bản sao bị xoá tay được Capsule đặt lại sau tối đa ~11 phút thay vì ~66 s.
+
+Đường nâng cấp (lab, không ảnh hưởng bench-b1 vì reset từ etcd rỗng): operator mới apply `resyncPeriod` vào mọi GTR đang có, nên mỗi GTR lên generation 2 và `replicationGate` bắt mọi Workspace hiện có chờ Capsule báo Ready trên spec mới một lần. Capsule reconcile ngay khi generation đổi; nếu lần đó race, Workspace giữ `PolicyReady` Progressing tới lần resync kế, tối đa ~11 phút. Trên lab nên deploy lúc vắng và chờ mọi Workspace Ready lại trước khi chạy test. TestDrift không phụ thuộc chu kỳ này (GTR bị xoá được operator tạo lại, generation 1, Capsule sao chép theo sự kiện tạo).
+

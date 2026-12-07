@@ -125,9 +125,13 @@ const capsuleReconciling = "Reconciling"
 // replicates into a new Namespace from two controllers at once and the one
 // that loses the race fails: AlreadyExists when both create an object
 // (createTarget), Conflict ("the object has been modified") when both update
-// it; its next reconcile, a few seconds later, succeeds (seen on the lab). Past this, Capsule is stuck for
-// real and the Workspace must say so.
-const replicationRaceGrace = 2 * time.Minute
+// it. The GlobalTenantResource controller records the failure in its status
+// and returns no error, so it looks again only at its next resync
+// (render.ReplicationResync, plus up to 10 % jitter) or on a spec change;
+// the copy itself is usually there already, from the namespace-trigger.
+// Past one full resync and a minute, Capsule is stuck for real and the
+// Workspace must say so.
+const replicationRaceGrace = render.ReplicationResync*11/10 + time.Minute
 
 // raceMessages are the item errors of those races, all seen on the lab:
 // both controllers create an object, both update it, or one writes into a
@@ -164,10 +168,12 @@ func replicationRace(obj *unstructured.Unstructured, cond map[string]any) (retry
 
 // replicationGate is what the GlobalTenantResource's status still decides
 // when the copies in the Namespaces are checked (docs/design/policy-ready-copies.md).
-// Capsule writes that status on its own resync, behind its copies: 60 s
-// after a race on the lab (docs/report/namespace-latency.md), minutes under
-// load (C4 on bench-b1: p50 196 s at 300 replications, while the copies were
-// there after 16 s). So the status holds PolicyReady back only to fail on an
+// Capsule writes that status on its own resync, behind its copies: one
+// resyncPeriod after a race (60 s on the lab before render.ReplicationResync,
+// docs/report/namespace-latency.md), minutes under load (C4 on bench-b1:
+// p50 196 s at 300 replications, while the copies were there after 16 s).
+// From generation 2 on, a race on the reconcile of the new spec holds
+// PolicyReady for up to one render.ReplicationResync plus its jitter. So the status holds PolicyReady back only to fail on an
 // item error other than Capsule's own race, and, from generation 2 on, until
 // Capsule reports Ready on the current spec: copies being there says nothing
 // of their content (a race may have kept an old one), while every copy of

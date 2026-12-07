@@ -26,6 +26,7 @@ spec:
             cpu: 100m
             memory: 128Mi
           type: Container
+  resyncPeriod: 10m0s
   scope: Namespace
   tenantSelector:
     matchLabels:

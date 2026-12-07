@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -307,11 +308,24 @@ var (
 	defaultLimit   = map[string]any{"cpu": "500m", "memory": "512Mi"}
 )
 
+// ReplicationResync is the GlobalTenantResource's resyncPeriod: how often
+// Capsule reconciles it with no event, putting back a copy someone deleted
+// and rewriting its status. Capsule 0.15.2 defaults to 60 s, and at a few
+// hundred replications those resyncs alone fill the client QPS its webhooks
+// share (bench-b1, B5-after: the three Namespace-reading webhooks pinned at
+// QPS 40 from λ 0.05 on). New Namespaces do not wait for it: Capsule's
+// namespace-trigger copies into them on the Namespace event. What waits is
+// a status left Ready=False by a race (Capsule returns no error for it, so
+// nothing requeues it sooner) and a copy deleted by hand: up to the period,
+// plus Capsule's 10 % jitter. Rendered as metav1.Duration prints it
+// ("10m0s"), so Capsule writing the spec back changes nothing.
+const ReplicationResync = 10 * time.Minute
+
 // Replication is the GlobalTenantResource that copies the LimitRange into
 // every Namespace of the Tenant, kubectl-made ones included (sub-reconciler
 // policy), and with a network the baseline NetworkPolicies (sub-reconciler
 // network). Capsule protects the copies from the tenant and puts back
-// deleted ones every resyncPeriod (60s by default). Cluster-scoped like the
+// deleted ones every ReplicationResync. Cluster-scoped like the
 // PlatformWorkspace that owns it, named like it.
 func Replication(ws *v1.PlatformWorkspace) *unstructured.Unstructured {
 	limit := map[string]any{"type": "Container", "defaultRequest": defaultRequest, "default": defaultLimit}
@@ -334,6 +348,7 @@ func Replication(ws *v1.PlatformWorkspace) *unstructured.Unstructured {
 	r := &unstructured.Unstructured{Object: map[string]any{"spec": map[string]any{
 		"scope":           "Namespace",
 		"pruningOnDelete": true,
+		"resyncPeriod":    ReplicationResync.String(),
 		"tenantSelector":  map[string]any{"matchLabels": map[string]any{v1.LabelWorkspaceID: ws.Spec.WorkspaceID}},
 		"resources":       []any{map[string]any{"rawItems": items}},
 	}}}
