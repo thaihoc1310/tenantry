@@ -11,7 +11,9 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	v1 "github.com/thaihoc1310/tenantry/operator/api/v1alpha1"
 )
@@ -48,6 +50,7 @@ type Replicas struct {
 	mu       sync.Mutex
 	complete map[string]map[string]bool // Workspace → namespace UID | object list, all present
 	waiting  map[string]time.Time       // Workspace → since when copies are missing
+	nudged   map[string]time.Time       // Workspace → when its replication was last nudged
 }
 
 // Forget drops what is remembered of a deleted Workspace.
@@ -55,7 +58,53 @@ func (r *Replicas) Forget(name string) {
 	r.mu.Lock()
 	delete(r.complete, name)
 	delete(r.waiting, name)
+	delete(r.nudged, name)
 	r.mu.Unlock()
+}
+
+// reconcileAnnotation is how Capsule 0.15.2 is asked to reconcile one of its
+// objects now (meta.ReconcileAnnotation): its GlobalTenantResource
+// controller watches changes of the value (ReconcileRequestedPredicate) and
+// deletes the annotation at the end of the reconcile.
+const reconcileAnnotation = "reconcile.projectcapsule.dev/requestedAt"
+
+// nudgeEvery is how often a Workspace may nudge its replication; nudgeAfter
+// is how long a race may hold generation 2 or later before it does.
+const (
+	nudgeEvery = time.Minute
+	nudgeAfter = 30 * time.Second
+)
+
+// nudge asks Capsule to reconcile the replication now instead of at its next
+// resync (render.ReplicationResync, 10 min): a merge patch of the annotation
+// only, which leaves the generation alone. At most once per nudgeEvery per
+// Workspace. The time is remembered here, not read back from the annotation:
+// Capsule deletes it when it reconciles, and that change wakes the Workspace
+// at once (it watches its replication), so the annotation alone would nudge
+// again after every reconcile. A fresh annotation (another operator process,
+// a restart) counts too. The patch's outcome never changes the Workspace's
+// result: a failed nudge only leaves the resync to do the work.
+func (r *Replicas) nudge(ctx context.Context, c client.Client, ws *v1.PlatformWorkspace, rep *unstructured.Unstructured, why string) {
+	t := now()
+	if at, err := time.Parse(time.RFC3339Nano, rep.GetAnnotations()[reconcileAnnotation]); err == nil && t.Sub(at) < nudgeEvery {
+		return
+	}
+	r.mu.Lock()
+	if last, seen := r.nudged[ws.Name]; seen && t.Sub(last) < nudgeEvery {
+		r.mu.Unlock()
+		return
+	}
+	if r.nudged == nil {
+		r.nudged = map[string]time.Time{}
+	}
+	r.nudged[ws.Name] = t
+	r.mu.Unlock()
+	patch := fmt.Sprintf(`{"metadata":{"annotations":{%q:%q}}}`, reconcileAnnotation, t.UTC().Format(time.RFC3339Nano))
+	obj := &unstructured.Unstructured{}
+	obj.SetGroupVersionKind(rep.GroupVersionKind())
+	obj.SetName(rep.GetName())
+	err := c.Patch(ctx, obj, client.RawPatch(types.MergePatchType, []byte(patch)))
+	log.FromContext(ctx).Info("asked Capsule to reconcile the replication now", "globalTenantResource", rep.GetName(), "why", why, "error", err)
 }
 
 // replicaItem is one object the replication copies into every Namespace.

@@ -15,6 +15,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/events"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -668,5 +669,23 @@ func TestWorkspaceSkipsUnchangedApplies(t *testing.T) {
 	}
 	if got, _, _ := unstructured.NestedString(rep.Object, "spec", "resyncPeriod"); got != render.ReplicationResync.String() || rep.GetGeneration() != 1 {
 		t.Errorf("replication resyncPeriod %q, generation %d; want %q at generation 1", got, rep.GetGeneration(), render.ReplicationResync.String())
+	}
+	// A nudge (subreconciler: Replicas.nudge) is a merge patch of Capsule's
+	// reconcile annotation: the generation stays 1, and the next pass, which
+	// applies again because the resourceVersion moved, leaves the annotation.
+	const nudge = `{"metadata":{"annotations":{"reconcile.projectcapsule.dev/requestedAt":"2026-12-07T13:00:00Z"}}}`
+	if err := testClient.Patch(ctx, rep, client.RawPatch(types.MergePatchType, []byte(nudge))); err != nil {
+		t.Fatal(err)
+	}
+	counting.applies = 0
+	reconcileOnce(t, r, "acme-noop")
+	if counting.applies == 0 {
+		t.Error("nothing applied after the nudge moved the resourceVersion")
+	}
+	if err := testClient.Get(ctx, client.ObjectKey{Name: "acme-noop"}, rep); err != nil {
+		t.Fatal(err)
+	}
+	if got := rep.GetAnnotations()["reconcile.projectcapsule.dev/requestedAt"]; got != "2026-12-07T13:00:00Z" || rep.GetGeneration() != 1 {
+		t.Errorf("after a nudge and a pass: annotation %q, generation %d; want it kept at generation 1", got, rep.GetGeneration())
 	}
 }

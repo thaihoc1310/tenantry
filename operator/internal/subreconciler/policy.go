@@ -42,6 +42,9 @@ func Policy(ctx context.Context, c client.Client, scheme *runtime.Scheme, ws *v1
 			return res, nil
 		}
 	} else if res, stop := replicationGate(t, rep, what); stop {
+		if raceHeld(rep) {
+			replicas.nudge(ctx, c, ws, rep, "a race holds generation "+fmt.Sprint(rep.GetGeneration()))
+		}
 		// Otherwise the copies actually present decide, checked last below.
 		return res, nil
 	}
@@ -107,6 +110,9 @@ func replicated(ctx context.Context, c client.Client, ws *v1.PlatformWorkspace, 
 	if missing != "" {
 		if detail, stuck := raceStuck(rep); stuck {
 			return failed(t, ReasonCapsuleNotReady, fmt.Sprintf("Capsule: LimitRange replication %s: %s; still missing %s", rep.GetName(), detail, missing)), quota
+		}
+		if again == replicaRetry {
+			replicas.nudge(ctx, c, ws, rep, "copies missing for over "+replicaSoonFor.String())
 		}
 		r := waiting(t, "waiting for Capsule to copy the Namespace defaults into "+missing)
 		r.Wait, r.After = false, again
@@ -209,6 +215,22 @@ func raceStuck(rep *unstructured.Unstructured) (string, bool) {
 		return "", false
 	}
 	return strings.Join(messages, "; "), true
+}
+
+// raceHeld says replicationGate holds a generation 2 or later back on
+// Capsule's own race: its report on the current spec is Ready=False, not
+// Reconciling, with only race errors or no failed item, for over nudgeAfter.
+// Capsule tries again only at its next resync, or when nudged.
+func raceHeld(rep *unstructured.Unstructured) bool {
+	cond, _, reported := replicationReady(rep)
+	if rep.GetGeneration() < 2 || !reported || cond == nil || cond["status"] == "True" || cond["reason"] == capsuleReconciling {
+		return false
+	}
+	if _, raced := failedItems(rep); !raced {
+		return false
+	}
+	since, err := time.Parse(time.RFC3339, fmt.Sprint(cond["lastTransitionTime"]))
+	return err == nil && now().Sub(since) > nudgeAfter
 }
 
 // replicationReady finds a replication's Ready condition. current: the
