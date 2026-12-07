@@ -624,6 +624,62 @@ func (c *countingClient) Apply(ctx context.Context, obj runtime.ApplyConfigurati
 // A pass that would apply what the last one did to objects nobody wrote
 // since sends nothing; a binding removed is still applied away, and an
 // operator that remembers nothing (restarted) applies everything again.
+// A race on the replication's generation 2 or later holds PolicyReady; past
+// 30 s the Workspace nudges it (Capsule's reconcile annotation) instead of
+// waiting for the 10 min resync, and the generation stays where it was.
+func TestWorkspaceNudgesRacedReplication(t *testing.T) {
+	needEnv(t)
+	ctx := context.Background()
+	r := newWorkspaceReconciler()
+	if err := testClient.Create(ctx, newWorkspace("acme-nudge")); err != nil {
+		t.Fatal(err)
+	}
+	reconcileOnce(t, r, "acme-nudge")
+	capsuleReconciles(t, "acme-nudge")
+	reconcileOnce(t, r, "acme-nudge")
+	get := func() *unstructured.Unstructured {
+		rep := &unstructured.Unstructured{}
+		rep.SetGroupVersionKind(render.ReplicationGVK)
+		if err := testClient.Get(ctx, client.ObjectKey{Name: "acme-nudge"}, rep); err != nil {
+			t.Fatal(err)
+		}
+		return rep
+	}
+	// Someone changes the spec; the operator puts it back: generation 3.
+	if err := testClient.Patch(ctx, get(), client.RawPatch(types.MergePatchType, []byte(`{"spec":{"resyncPeriod":"1m0s"}}`))); err != nil {
+		t.Fatal(err)
+	}
+	reconcileOnce(t, r, "acme-nudge")
+	rep := get()
+	gen := rep.GetGeneration()
+	if gen < 2 {
+		t.Fatalf("replication at generation %d, want 2 or later", gen)
+	}
+	// Capsule's reconcile of that spec lost a race a minute ago.
+	rep.Object["status"] = map[string]any{
+		"size":               int64(0),
+		"observedGeneration": gen,
+		"conditions": []any{map[string]any{
+			"type": "Ready", "status": "False", "reason": "Failed", "message": "applying of 1 resources failed",
+			"lastTransitionTime": time.Now().Add(-time.Minute).UTC().Format(time.RFC3339),
+		}},
+		"processedItems": []any{map[string]any{"kind": "LimitRange", "name": "tenantry-defaults", "status": map[string]any{
+			"type": "Ready", "status": "False", "message": `creating target: limitranges "tenantry-defaults" already exists`,
+		}}},
+	}
+	if err := testClient.Status().Update(ctx, rep); err != nil {
+		t.Fatalf("set GlobalTenantResource status: %v", err)
+	}
+	reconcileOnce(t, r, "acme-nudge")
+	rep = get()
+	if rep.GetAnnotations()["reconcile.projectcapsule.dev/requestedAt"] == "" || rep.GetGeneration() != gen {
+		t.Errorf("annotations %v at generation %d; want the reconcile annotation at generation %d", rep.GetAnnotations(), rep.GetGeneration(), gen)
+	}
+	if c := condition(getWorkspace(t, "acme-nudge"), v1.ConditionPolicyReady); c.Status != metav1.ConditionFalse || c.Reason != subreconciler.ReasonProgressing {
+		t.Errorf("PolicyReady %+v, want False Progressing", c)
+	}
+}
+
 func TestWorkspaceSkipsUnchangedApplies(t *testing.T) {
 	needEnv(t)
 	ctx := context.Background()

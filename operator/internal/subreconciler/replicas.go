@@ -78,7 +78,9 @@ const (
 // nudge asks Capsule to reconcile the replication now instead of at its next
 // resync (render.ReplicationResync, 10 min): a merge patch of the annotation
 // only, which leaves the generation alone. At most once per nudgeEvery per
-// Workspace. The time is remembered here, not read back from the annotation:
+// Workspace. The time is remembered here (dropped once every copy is there,
+// or by Forget; lost on a restart, which costs at most one nudge more), not
+// read back from the annotation:
 // Capsule deletes it when it reconciles, and that change wakes the Workspace
 // at once (it watches its replication), so the annotation alone would nudge
 // again after every reconcile. A fresh annotation (another operator process,
@@ -103,8 +105,11 @@ func (r *Replicas) nudge(ctx context.Context, c client.Client, ws *v1.PlatformWo
 	obj := &unstructured.Unstructured{}
 	obj.SetGroupVersionKind(rep.GroupVersionKind())
 	obj.SetName(rep.GetName())
-	err := c.Patch(ctx, obj, client.RawPatch(types.MergePatchType, []byte(patch)))
-	log.FromContext(ctx).Info("asked Capsule to reconcile the replication now", "globalTenantResource", rep.GetName(), "why", why, "error", err)
+	if err := c.Patch(ctx, obj, client.RawPatch(types.MergePatchType, []byte(patch))); err != nil {
+		log.FromContext(ctx).Error(err, "could not ask Capsule to reconcile the replication", "globalTenantResource", rep.GetName(), "why", why)
+		return
+	}
+	log.FromContext(ctx).Info("asked Capsule to reconcile the replication now", "globalTenantResource", rep.GetName(), "why", why)
 }
 
 // replicaItem is one object the replication copies into every Namespace.
@@ -143,6 +148,7 @@ func (r *Replicas) Missing(ctx context.Context, c client.Client, ws *v1.Platform
 	if missing == "" {
 		r.mu.Lock()
 		delete(r.waiting, ws.Name)
+		delete(r.nudged, ws.Name)
 		r.mu.Unlock()
 		return "", 0, nil
 	}
