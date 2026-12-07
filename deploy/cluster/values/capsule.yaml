@@ -48,8 +48,9 @@ global:
 # The managed hook refuses every write to an object labelled
 # projectcapsule.dev/managed-by=controller by anyone but Capsule, the garbage
 # collector's DELETE included: a QuantityLedger, owned by its quota, then
-# outlives its Tenant for good (capsule#2347; fix proposed in capsule#2348,
-# not merged; not in 0.15.2). The collector is let through, under either identity
+# outlives its Tenant for good (capsule#2347; fixed upstream by capsule#2348,
+# merged into main, not yet in a release after 0.15.2; drop this once Capsule
+# is upgraded). The collector is let through, under either identity
 # kube-controller-manager may use.
 webhooks:
   hooks:
