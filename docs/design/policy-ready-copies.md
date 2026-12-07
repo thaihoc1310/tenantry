@@ -34,7 +34,7 @@ Hai thay đổi so với hôm nay, cả hai cùng lý do: status tụt hậu kh�
 
 Khi `replicas == nil` (chỉ có trong test cũ), giữ đường chờ status như hiện nay.
 
-Đánh đổi đã chấp nhận: từ generation 2 trở đi, một race kẹt quá hạn vẫn hiện Progressing ("waiting for Capsule to reconcile") thay vì `CapsuleNotReady` qua `raceStuck`, vì cổng generation 2 chặn trước bước kiểm bản sao. Lúc viết, Capsule resync mỗi 60 s nên tạm chấp nhận được; từ khi đặt `resyncPeriod` 10 phút (mục dưới), cổng này giữ tối đa một chu kỳ resync cộng jitter, khoảng 11 phút.
+Đánh đổi đã chấp nhận: từ generation 2 trở đi, một race kẹt quá hạn vẫn hiện Progressing ("waiting for Capsule to reconcile") thay vì `CapsuleNotReady` qua `raceStuck`, vì cổng generation 2 chặn trước bước kiểm bản sao. Lúc viết, Capsule resync mỗi 60 s nên tạm chấp nhận được; từ khi đặt `resyncPeriod` 20 phút (mục dưới), cổng này giữ tối đa một chu kỳ resync cộng jitter, khoảng 22 phút, trừ khi nudge (mục Nudge) đưa Capsule reconcile sớm.
 
 ### Spec đổi: có mặt chưa đủ chứng minh bản sao là bản mới
 
@@ -97,13 +97,13 @@ Envtest: TestReplicationBeforeNamespaces ghi thứ tự Apply của pass đầu 
 
 ## resyncPeriod của GlobalTenantResource (after2, 07/12)
 
-`render.Replication` đặt `spec.resyncPeriod` = `render.ReplicationResync` (10 phút, ghi dạng `10m0s` như `metav1.Duration` in ra, để Capsule ghi lại spec không đổi gì). Lý do: ở vài trăm GTR, riêng các lần resync 60 s mặc định đã lấp đầy QPS client mà các webhook đọc Namespace của Capsule dùng chung (B5-after: ba webhook đó ghim ở QPS 40 từ λ 0,05). Namespace mới không chờ resync: namespace-trigger của Capsule sao chép theo sự kiện Namespace (C4-after: bản sao ~17 s sau khi tạo).
+`render.Replication` đặt `spec.resyncPeriod` = `render.ReplicationResync` (20 phút, ghi dạng `20m0s` như `metav1.Duration` in ra, để Capsule ghi lại spec không đổi gì). Lý do: ở vài trăm GTR, riêng các lần resync 60 s mặc định đã lấp đầy QPS client mà các webhook đọc Namespace của Capsule dùng chung (B5-after: ba webhook đó ghim ở QPS 40 từ λ 0,05). Chọn 20 phút theo phép chiếu của A (thesis data/repro-capsule-resync): ở N 1000, λ 0,1, chu kỳ 10 phút vẫn cho ~95 GET Namespace/s, quá ngưỡng ~80/s nơi độ trễ bản sao bắt đầu tăng; 20 phút cho ~62/s; 30 phút chỉ bớt thêm ~11/s mà kéo trường hợp xấu nhất của một bản sao thiếu từ 22 lên 33 phút. Namespace mới không chờ resync: namespace-trigger của Capsule sao chép theo sự kiện Namespace (C4-after: bản sao ~17 s sau khi tạo).
 
 Cái chờ resync là status. Controller GTR của Capsule 0.15.2 ghi lỗi item vào status rồi không trả lỗi cho controller-runtime, nên không có requeue sớm; nó chỉ xem lại ở lần resync kế (chu kỳ + tới 10 % jitter), khi spec đổi, hoặc khi Tenant đổi selector. Kéo theo:
 
-- `replicationRaceGrace` = 1,1 × `ReplicationResync` + 1 phút (12 phút): một race chỉ thành `CapsuleNotReady` khi bản sao còn thiếu sau trọn một chu kỳ resync. Hạn 2 phút cũ sẽ báo sai `CapsuleNotReady` cho Namespace mới của Workspace có status race cũ.
+- `replicationRaceGrace` = 1,1 × `ReplicationResync` + 1 phút (23 phút): một race chỉ thành `CapsuleNotReady` khi bản sao còn thiếu sau trọn một chu kỳ resync. Hạn 2 phút cũ sẽ báo sai `CapsuleNotReady` cho Namespace mới của Workspace có status race cũ.
 - `replicaSoon`/`replicaSoonFor`/`replicaRetry` giữ nguyên: chúng là nhịp hỏi lại bản sao, mà bản sao đến từ namespace-trigger chứ không từ resync.
-- Bản sao bị xoá tay được Capsule đặt lại sau tối đa ~11 phút thay vì ~66 s.
+- Bản sao bị xoá tay được Capsule đặt lại sau tối đa ~22 phút thay vì ~66 s.
 
 ### Nudge
 
@@ -113,11 +113,11 @@ Bản sao còn thiếu thì không nudge, dù chờ bao lâu:
 
 - Gần như không được gì: bản sao không xoá được (webhook replications của Capsule từ chối cả cluster-admin), và lần tạo hỏng của namespace-trigger trả lỗi nên được controller-runtime retry với backoff, tự lành.
 - Operator không phân biệt được "thiếu" với "chậm". Khi quá tải, nudge mọi GTR đang chậm là đưa lại resync 60 s đúng trên những GTR Capsule đang tụt sau, mỗi reconcile apply lại mọi item: vòng phản hồi dương trên cùng QPS mà namespace-trigger cần, và mở lại cuộc đua hai writer với namespace-trigger.
-- Bản sao thật sự thiếu chờ resync 10 phút; `replicationRaceGrace` vẫn là hạn trước khi báo `CapsuleNotReady`.
+- Bản sao thật sự thiếu chờ resync 20 phút (tối đa ~22 phút với jitter); `replicationRaceGrace` vẫn là hạn trước khi báo `CapsuleNotReady`.
 
 Tối đa một lần mỗi `nudgeEvery` (60 s) cho mỗi Workspace. Thời điểm nudge cuối được nhớ trong `Replicas` (cạnh `waiting`; xoá khi mọi bản sao đã có hoặc khi `Forget`; mất khi operator khởi động lại, tốn nhiều nhất một nudge thừa), không đọc lại từ annotation: Capsule xoá annotation trong defer của reconcile (`RemoveReconcileTriggerAnnotation`, global.go), và chính thay đổi đó đánh thức Workspace ngay (operator watch GTR với `ResourceVersionChangedPredicate`), nên chỉ dựa vào annotation thì sẽ nudge lại sau mỗi lần Capsule reconcile. Annotation còn mới (dưới 60 s, do process khác hay trước khi operator khởi động lại) cũng được tính. Lỗi patch chỉ được log (dòng lỗi riêng "could not ask Capsule to reconcile the replication"), không đổi kết quả của Workspace: nudge hỏng thì resync vẫn làm việc đó. Mỗi nudge thành công ghi một dòng log ("asked Capsule to reconcile the replication now", tên GTR, lý do) để tách số reconcile do nudge với do resync trong các lần chạy after2.
 
 Trên bench-b1 (reset từ etcd rỗng, mọi GTR ở generation 1) số dòng log nudge phải là 0; bench ghi số này cho mỗi lần chạy C4.
 
-Đường nâng cấp (lab, không ảnh hưởng bench-b1 vì reset từ etcd rỗng): operator mới apply `resyncPeriod` vào mọi GTR đang có, nên mỗi GTR lên generation 2 và `replicationGate` bắt mọi Workspace hiện có chờ Capsule báo Ready trên spec mới một lần. Capsule reconcile ngay khi generation đổi; nếu lần đó race, nudge (ii) đưa nó reconcile lại sau khoảng 30–90 s thay vì chờ resync kế (~11 phút). Trên lab vẫn nên deploy lúc vắng và chờ mọi Workspace Ready lại trước khi chạy test. TestDrift không phụ thuộc chu kỳ này (GTR bị xoá được operator tạo lại, generation 1, Capsule sao chép theo sự kiện tạo).
+Đường nâng cấp (lab, không ảnh hưởng bench-b1 vì reset từ etcd rỗng): operator mới apply `resyncPeriod` vào mọi GTR đang có, nên mỗi GTR lên generation 2 và `replicationGate` bắt mọi Workspace hiện có chờ Capsule báo Ready trên spec mới một lần. Capsule reconcile ngay khi generation đổi; nếu lần đó race, nudge (ii) đưa nó reconcile lại sau khoảng 30–90 s thay vì chờ resync kế (~22 phút). Trên lab vẫn nên deploy lúc vắng và chờ mọi Workspace Ready lại trước khi chạy test. TestDrift không phụ thuộc chu kỳ này (GTR bị xoá được operator tạo lại, generation 1, Capsule sao chép theo sự kiện tạo).
 

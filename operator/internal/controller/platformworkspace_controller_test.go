@@ -626,7 +626,7 @@ func (c *countingClient) Apply(ctx context.Context, obj runtime.ApplyConfigurati
 // operator that remembers nothing (restarted) applies everything again.
 // A race on the replication's generation 2 or later holds PolicyReady; past
 // 30 s the Workspace nudges it (Capsule's reconcile annotation) instead of
-// waiting for the 10 min resync, and the generation stays where it was.
+// waiting for the 20 min resync, and the generation stays where it was.
 func TestWorkspaceNudgesRacedReplication(t *testing.T) {
 	needEnv(t)
 	ctx := context.Background()

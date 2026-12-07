@@ -317,9 +317,13 @@ var (
 // namespace-trigger copies into them on the Namespace event. What waits is
 // a status left Ready=False by a race (Capsule returns no error for it, so
 // nothing requeues it sooner) and a copy deleted by hand: up to the period,
-// plus Capsule's 10 % jitter. Rendered as metav1.Duration prints it
-// ("10m0s"), so Capsule writing the spec back changes nothing.
-const ReplicationResync = 10 * time.Minute
+// plus Capsule's 10 % jitter. 20 min: at 1000 replications and 0.1
+// Workspaces/s, 10 min still projects ~95 Namespace GETs/s, past the ~80/s
+// where the copy delay starts to rise; 20 min gives ~62/s, and 30 min would
+// save only ~11/s more while a missing copy waits up to 33 min instead of
+// 22 (thesis data/repro-capsule-resync). Rendered as metav1.Duration prints
+// it ("20m0s"), so Capsule writing the spec back changes nothing.
+const ReplicationResync = 20 * time.Minute
 
 // Replication is the GlobalTenantResource that copies the LimitRange into
 // every Namespace of the Tenant, kubectl-made ones included (sub-reconciler

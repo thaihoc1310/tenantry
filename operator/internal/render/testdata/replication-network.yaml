@@ -105,7 +105,7 @@ spec:
         podSelector: {}
         policyTypes:
         - Egress
-  resyncPeriod: 10m0s
+  resyncPeriod: 20m0s
   scope: Namespace
   tenantSelector:
     matchLabels:
