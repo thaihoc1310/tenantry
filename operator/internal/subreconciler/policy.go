@@ -136,13 +136,19 @@ const capsuleReconciling = "Reconciling"
 // Workspace must say so.
 const replicationRaceGrace = render.ReplicationResync*11/10 + time.Minute
 
-// raceMessages are the item errors of those races, all seen on the lab:
-// both controllers create an object, both update it, or one writes into a
-// Namespace being deleted (Capsule reads its state from a cache).
+// raceMessages are the item errors of those races: both controllers create
+// an object, both update it, or one writes into a Namespace being deleted
+// (Capsule reads its state from a cache), all seen on the lab. The last is
+// the same update race seen on bench-b1: Capsule 0.15.2 patches the managed
+// metadata of a copy with a JSON patch that first tests the resourceVersion
+// its apply returned, and when the other controller wrote the copy in
+// between, the test fails and the API server answers 422 with this generic
+// message (later Capsule patches the resourceVersion and gets a Conflict).
 var raceMessages = []string{
 	"already exists",
 	"the object has been modified",
 	"because it is being terminated",
+	"applying managed metadata failed: the server rejected our request due to an error in our request",
 }
 
 // now is time.Now, replaced in tests.

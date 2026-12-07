@@ -55,6 +55,7 @@ func TestReplicationRace(t *testing.T) {
 	conflict := "apply failed for item 0/raw-3: applying object failed: Operation cannot be fulfilled on networkpolicies.networking.k8s.io \"tenant-allow-dns\": the object has been modified; please apply your changes to the latest version and try again"
 	terminating := "apply failed for item 0/raw-0: creating target: limitranges \"tenantry-defaults\" is forbidden: unable to create new content in namespace x-scratch because it is being terminated"
 	raced := "apply failed for item 0/raw-1: creating target: networkpolicies \"tenant-default-deny\" already exists"
+	staleMeta := "apply failed for item 0/raw-4: applying managed metadata failed: the server rejected our request due to an error in our request"
 	for name, c := range map[string]struct {
 		obj  *unstructured.Unstructured
 		want string
@@ -62,6 +63,8 @@ func TestReplicationRace(t *testing.T) {
 		"only already exists":         {gtr(10*time.Second, raced), ReasonProgressing},
 		"a Namespace being deleted":   {gtr(10*time.Second, terminating), ReasonProgressing},
 		"already exists and conflict": {gtr(10*time.Second, raced, conflict), ReasonProgressing},
+		"stale metadata patch":        {gtr(10*time.Second, staleMeta), ReasonProgressing},
+		"another 422":                 {gtr(10*time.Second, "apply failed for item 0/raw-4: applying object failed: the server rejected our request due to an error in our request"), ReasonCapsuleNotReady},
 		"another error":               {gtr(10*time.Second, raced, "apply failed for item 0/raw-2: admission webhook denied"), ReasonCapsuleNotReady},
 		"condition behind its items":  {gtr(10 * time.Second), ReasonProgressing},
 		"race for 3 minutes":          {gtr(3*time.Minute, raced), ReasonProgressing}, // within one resync

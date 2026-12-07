@@ -57,6 +57,7 @@ func TestInRace(t *testing.T) {
 		{"Ready", gtr("True"), false},
 		{"race: AlreadyExists", gtr("False", `limitranges "tenantry-defaults" already exists`), true},
 		{"race: Conflict and terminating", gtr("False", "the object has been modified; please apply your changes", "because it is being terminated"), true},
+		{"race: stale metadata patch", gtr("False", "applying managed metadata failed: the server rejected our request due to an error in our request"), true},
 		{"a real failure among races", gtr("False", "already exists", "forbidden"), false},
 		{"False without a failed item", gtr("False"), false},
 	} {

@@ -33,7 +33,8 @@ var wsConditions = []string{"ComputeReady", "NetworkReady", "CapsuleTenantReady"
 
 // raceMessages are the item errors of Capsule's replication race
 // (capsule#2318), as the operator's policy sub-reconciler knows them.
-var raceMessages = []string{"already exists", "the object has been modified", "because it is being terminated"}
+var raceMessages = []string{"already exists", "the object has been modified", "because it is being terminated",
+	"applying managed metadata failed: the server rejected our request due to an error in our request"}
 
 type item struct {
 	idx                        int
