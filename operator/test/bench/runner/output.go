@@ -40,8 +40,12 @@ func (r *runner) writeItems(path string) {
 		for _, c := range wsConditions {
 			head = append(head, c+"_ms")
 		}
-	case "capsule":
+	case "capsule", "capsule-default":
 		head = append(head, "tenant_ready_ms", "quota_ready_ms", "replication_ready_ms", "ns_retries")
+	case "edgenet":
+		for _, c := range edgeSteps {
+			head = append(head, c+"_ms")
+		}
 	}
 	head = append(head, "races", "delete_intended_unix_ms", "delete_send_lag_ms", "delete_ms", "delete_error")
 	_ = w.Write(head)
@@ -54,8 +58,12 @@ func (r *runner) writeItems(path string) {
 			for _, c := range wsConditions {
 				row = append(row, ms(it.intended, it.cond[c]))
 			}
-		case "capsule":
+		case "capsule", "capsule-default":
 			row = append(row, ms(it.intended, it.tenantReady), ms(it.intended, it.quotaReady), ms(it.intended, it.gtrReady), strconv.Itoa(it.nsRetries))
+		case "edgenet":
+			for _, c := range edgeSteps {
+				row = append(row, ms(it.intended, it.cond[c]))
+			}
 		}
 		row = append(row, strconv.Itoa(it.races), unixMS(it.delIntended), ms(it.delIntended, it.delSent), ms(it.delIntended, it.gone), it.delErr)
 		_ = w.Write(row)

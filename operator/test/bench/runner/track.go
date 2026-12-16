@@ -29,7 +29,7 @@ var (
 )
 
 // wsConditions of a PlatformWorkspace, in the order the operator works through them.
-var wsConditions = []string{"ComputeReady", "NetworkReady", "CapsuleTenantReady", "PolicyReady", "IdentityBindingsReady", "ProxyAccessReady"}
+var wsConditions = []string{"ComputeReady", "NetworkReady", "CapsuleTenantReady", "NamespacesReady", "PolicyReady", "IdentityBindingsReady", "ProxyAccessReady"}
 
 // raceMessages are the item errors of Capsule's replication race
 // (capsule#2318), as the operator's policy sub-reconciler knows them.
@@ -37,6 +37,7 @@ var raceMessages = []string{"already exists", "the object has been modified", "b
 	"applying managed metadata failed: the server rejected our request due to an error in our request"}
 
 type item struct {
+	poolUID                    string
 	idx                        int
 	name                       string
 	nss                        []string
@@ -240,14 +241,14 @@ func (r *runner) watch(ctx context.Context) {
 		it.inRace = race
 		if it.gtrReady.IsZero() && conditionTrue(u, "Ready", true) {
 			it.gtrReady = now
-			if r.mode == "capsule" {
+			if r.isCapsule() {
 				r.capsuleCheck(it, now)
 			}
 		}
 	})
 	nsGone := func(it *item, u *unstructured.Unstructured, now time.Time) {
 		it.nsGone[u.GetName()] = true
-		if len(it.nsGone) < len(it.nss) || (r.mode == "capsule" && !it.tenantGone) {
+		if len(it.nsGone) < len(it.nss) || (r.isCapsule() && !it.tenantGone) {
 			return
 		}
 		r.markGone(it, now)
@@ -265,8 +266,10 @@ func (r *runner) watch(ctx context.Context) {
 				r.markReady(it, now)
 			}
 		}), locked(byName, func(it *item, _ *unstructured.Unstructured, now time.Time) { r.markGone(it, now) }))
-		handle(gtrGVR, races, nil)
-	case "capsule":
+		if r.hasCapsuleCRDs() {
+			handle(gtrGVR, races, nil)
+		}
+	case "capsule", "capsule-default":
 		handle(tenGVR, locked(byName, func(it *item, u *unstructured.Unstructured, now time.Time) {
 			if it.tenantReady.IsZero() && conditionTrue(u, "Ready", true) {
 				it.tenantReady = now
@@ -287,6 +290,9 @@ func (r *runner) watch(ctx context.Context) {
 			}
 		}), nil)
 		handle(nsGVR, locked(byNamespaceName, func(it *item, u *unstructured.Unstructured, now time.Time) {
+			if r.managesPool() && u.GetAnnotations()[render.AnnotationIPv4Pools] != `["`+it.name+`"]` {
+				return
+			}
 			if !it.nsLive[u.GetName()] {
 				it.nsLive[u.GetName()] = true
 				r.capsuleCheck(it, now)

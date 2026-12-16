@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"strings"
@@ -10,10 +11,12 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 
 	v1 "github.com/thaihoc1310/tenantry/operator/api/v1alpha1"
 	"github.com/thaihoc1310/tenantry/operator/internal/render"
@@ -40,30 +43,81 @@ func toUnstructured(ws *v1.PlatformWorkspace) *unstructured.Unstructured {
 	return u
 }
 
+// Standalone controllers have no PlatformWorkspace reconciler to provision Calico.
+func (r *runner) managesPool() bool {
+	return r.network && (r.mode == "edgenet" || r.mode == "capsule-default")
+}
+
+func (r *runner) bindNetwork(ctx context.Context, it *item, ns string) error {
+	ws := r.workspace(it.idx, it.name)
+	annotations := render.NamespaceAnnotations(ws)
+	// Preserve EdgeNet's node selector, including its slice constraints.
+	delete(annotations, render.AnnotationNodeSelector)
+	patch, err := json.Marshal(map[string]any{"metadata": map[string]any{
+		"annotations": annotations, "labels": render.NamespaceLabels(ws),
+	}})
+	if err != nil {
+		return err
+	}
+	bound, err := r.dyn.Resource(nsGVR).Patch(ctx, ns, types.MergePatchType, patch, metav1.PatchOptions{})
+	if err != nil {
+		return err
+	}
+	if bound.GetAnnotations()[render.AnnotationIPv4Pools] != annotations[render.AnnotationIPv4Pools] {
+		return fmt.Errorf("namespace %s did not retain its Calico pool", ns)
+	}
+	return nil
+}
+
 // create writes one tenant; the first error stops it.
 func (r *runner) create(ctx context.Context, it *item) error {
 	ws := r.workspace(it.idx, it.name)
+	if r.managesPool() {
+		pool, err := r.dyn.Resource(poolGVR).Create(ctx, render.IPPool(ws), metav1.CreateOptions{})
+		if err != nil {
+			return fmt.Errorf("create IPPool %s: %w", it.name, err)
+		}
+		it.poolUID = string(pool.GetUID())
+	}
+	if r.mode == "edgenet" {
+		edgeCtx, cancel := context.WithTimeout(ctx, r.timeout)
+		defer cancel()
+		return r.createEdge(edgeCtx, it)
+	}
 	switch r.mode {
 	case "tenantry", "dedicated":
 		_, err := r.dyn.Resource(wsGVR).Create(ctx, toUnstructured(ws), metav1.CreateOptions{})
 		return err
-	case "capsule":
-		if _, err := r.dyn.Resource(tenGVR).Create(ctx, render.Tenant(ws, r.render, false), metav1.CreateOptions{}); err != nil {
+	case "capsule", "capsule-default":
+		tenant := render.Tenant(ws, r.render, false)
+		asOwner := r.dynAsOp
+		if r.mode == "capsule-default" {
+			owners := []any{map[string]any{"kind": "Group", "name": ownerGroup(ws.Spec.OrganizationID)}}
+			if err := unstructured.SetNestedSlice(tenant.Object, owners, "spec", "owners"); err != nil {
+				return err
+			}
+			asOwner = r.owners[ws.Spec.OrganizationID]
+		}
+		if _, err := r.dyn.Resource(tenGVR).Create(ctx, tenant, metav1.CreateOptions{}); err != nil {
 			return err
 		}
 		if !r.noReplication {
-			if _, err := r.dyn.Resource(gtrGVR).Create(ctx, render.Replication(ws), metav1.CreateOptions{}); err != nil {
+			rep := render.Replication(ws)
+			if r.mode == "capsule-default" {
+				unstructured.RemoveNestedField(rep.Object, "spec", "resyncPeriod")
+			}
+			if _, err := r.dyn.Resource(gtrGVR).Create(ctx, rep, metav1.CreateOptions{}); err != nil {
 				return err
 			}
 		}
-		// As the operator: an owner of the Tenant, so Capsule lets it, once
+		// As a Tenant owner, so Capsule lets it once
 		// its webhook has seen the Tenant. The operator does not wait for the
 		// Tenant either: refused, its pass fails and is requeued with
 		// controller-runtime's backoff (5 ms, doubling). The runner retries
 		// that refusal alone the same way and counts the retries.
 		for _, s := range ws.Spec.Namespaces {
 			for backoff := 5 * time.Millisecond; ; backoff = min(2*backoff, time.Second) {
-				_, err := r.dynAsOp.Resource(nsGVR).Create(ctx, render.Namespace(ws, s), metav1.CreateOptions{})
+				_, err := asOwner.Resource(nsGVR).Create(ctx, render.Namespace(ws, s), metav1.CreateOptions{})
 				if err == nil || !strings.Contains(err.Error(), notOwnedYet) || ctx.Err() != nil {
 					if err != nil {
 						return err
@@ -80,14 +134,14 @@ func (r *runner) create(ctx context.Context, it *item) error {
 	case "plain":
 		rep := render.Replication(ws)
 		blocks, _, _ := unstructured.NestedSlice(rep.Object, "spec", "resources")
-		for _, s := range ws.Spec.Namespaces {
+		for i, s := range ws.Spec.Namespaces {
 			ns := render.NamespaceName(ws, s)
 			if _, err := r.cs.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}}, metav1.CreateOptions{}); err != nil {
 				return err
 			}
 			rq := &corev1.ResourceQuota{ObjectMeta: metav1.ObjectMeta{Name: "quota"}, Spec: corev1.ResourceQuotaSpec{Hard: corev1.ResourceList{}}}
 			for k, q := range ws.Spec.Resources {
-				rq.Spec.Hard[corev1.ResourceName(k)] = q
+				rq.Spec.Hard[corev1.ResourceName(k)] = quotaShare(k, q, i, len(ws.Spec.Namespaces))
 			}
 			if _, err := r.cs.CoreV1().ResourceQuotas(ns).Create(ctx, rq, metav1.CreateOptions{}); err != nil {
 				return err
@@ -109,6 +163,26 @@ func (r *runner) create(ctx context.Context, it *item) error {
 		return nil
 	}
 	return fmt.Errorf("unknown mode %q", r.mode)
+}
+
+// quotaShare divides each hard limit and assigns indivisible units to the first namespaces.
+func quotaShare(key string, q resource.Quantity, index, namespaces int) resource.Quantity {
+	if namespaces == 1 {
+		return q
+	}
+	units := q.Value()
+	if key == "requests.cpu" {
+		units = q.MilliValue()
+	}
+	n := int64(namespaces)
+	count := units / n
+	if int64(index) < units%n {
+		count++
+	}
+	if key == "requests.cpu" {
+		return *resource.NewMilliQuantity(count, q.Format)
+	}
+	return *resource.NewQuantity(count, q.Format)
 }
 
 // ensureGrant gives -node to -org through a PlatformNodeGrant, creating it
@@ -173,6 +247,9 @@ func (r *runner) deleteAll(ctx context.Context) bool {
 		}(it)
 	}
 	wg.Wait()
+	if r.mode == "edgenet" {
+		return r.goneN.Load() == int64(len(r.ordered))
+	}
 	deadline := time.Now().Add(r.timeout)
 	for r.goneN.Load() < int64(len(r.ordered)) {
 		if time.Now().After(deadline) || ctx.Err() != nil {
@@ -188,6 +265,13 @@ func (r *runner) deleteAll(ctx context.Context) bool {
 // counts as gone now: no event will come for it.
 func (r *runner) remove(ctx context.Context, it *item) {
 	var errs []string
+	if r.managesPool() && it.poolUID != "" {
+		uid := types.UID(it.poolUID)
+		err := r.dyn.Resource(poolGVR).Delete(ctx, it.name, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &uid}})
+		if err != nil && !apierrors.IsNotFound(err) {
+			errs = append(errs, err.Error())
+		}
+	}
 	del := func(res schema.GroupVersionResource, name string) (absent bool) {
 		err := r.dyn.Resource(res).Delete(ctx, name, metav1.DeleteOptions{})
 		if apierrors.IsNotFound(err) {
@@ -205,8 +289,18 @@ func (r *runner) remove(ctx context.Context, it *item) {
 			r.markGone(it, time.Now())
 			r.mu.Unlock()
 		}
-	case "capsule", "plain":
-		if r.mode == "capsule" && !r.noReplication {
+	case "edgenet":
+		edgeCtx, cancel := context.WithTimeout(ctx, r.timeout)
+		defer cancel()
+		if err := r.deleteEdge(edgeCtx, it); err != nil {
+			errs = append(errs, err.Error())
+		} else {
+			r.mu.Lock()
+			r.markGone(it, time.Now())
+			r.mu.Unlock()
+		}
+	case "capsule", "capsule-default", "plain":
+		if r.isCapsule() && !r.noReplication {
 			del(gtrGVR, it.name)
 		}
 		var absentNS []string
@@ -215,7 +309,7 @@ func (r *runner) remove(ctx context.Context, it *item) {
 				absentNS = append(absentNS, ns)
 			}
 		}
-		tenantAbsent := r.mode == "capsule" && del(tenGVR, it.name)
+		tenantAbsent := r.isCapsule() && del(tenGVR, it.name)
 		r.mu.Lock()
 		for _, ns := range absentNS {
 			it.nsGone[ns] = true
@@ -235,14 +329,34 @@ func (r *runner) remove(ctx context.Context, it *item) {
 	}
 }
 
+func (r *runner) hasCapsuleCRDs() bool {
+	if r.cs == nil {
+		return false
+	}
+	_, err := r.cs.Discovery().ServerResourcesForGroupVersion(gtrGVR.GroupVersion().String())
+	return err == nil
+}
+
 // leftovers counts what is left of the run's tenants after the deletes
 // (PLAN A4: expected 0 each); -1 when a kind could not be listed.
 func (r *runner) leftovers(ctx context.Context) map[string]int {
 	out := map[string]int{}
-	for name, res := range map[string]schema.GroupVersionResource{
-		"platformworkspaces": wsGVR, "tenants": tenGVR, "globaltenantresources": gtrGVR,
-		"globalresourcequotas": grqGVR, "ippools": poolGVR, "namespaces": nsGVR,
-	} {
+	kinds := map[string]schema.GroupVersionResource{"namespaces": nsGVR}
+	if r.mode == "edgenet" {
+		out = r.edgeLeftovers(ctx)
+		delete(kinds, "namespaces")
+	} else if r.mode != "plain" && (r.isCapsule() || r.hasCapsuleCRDs()) {
+		kinds["tenants"] = tenGVR
+		kinds["globaltenantresources"] = gtrGVR
+		kinds["globalresourcequotas"] = grqGVR
+	}
+	if r.mode == "tenantry" || r.mode == "dedicated" {
+		kinds["platformworkspaces"] = wsGVR
+	}
+	if r.mode == "tenantry" || r.mode == "dedicated" || r.managesPool() {
+		kinds["ippools"] = poolGVR
+	}
+	for name, res := range kinds {
 		list, err := r.dyn.Resource(res).List(ctx, metav1.ListOptions{})
 		if err != nil {
 			out[name] = -1

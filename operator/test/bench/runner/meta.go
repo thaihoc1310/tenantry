@@ -41,6 +41,8 @@ type meta struct {
 	ProbeRate     float64 `json:"probe_rate"`
 	Prefix        string  `json:"prefix"`
 	Org           string  `json:"org"`
+	Orgs          int     `json:"orgs"`
+	Seed          int64   `json:"seed"`
 	Pool          string  `json:"pool,omitempty"`
 	Node          string  `json:"node,omitempty"`
 	Grant         string  `json:"grant,omitempty"`
@@ -77,14 +79,14 @@ type result struct {
 func newMeta(o options, exp, config string, rep int, probeRate float64) *meta {
 	m := &meta{
 		Exp: exp, Config: config, Rep: rep, Mode: o.mode, N: o.n, Start: o.start, Rate: o.rate, Namespaces: o.k,
-		Network: o.network, NoReplication: o.noReplication, Delete: o.del, ProbeRate: probeRate, Prefix: o.prefix, Org: o.org,
+		Network: o.network, NoReplication: o.noReplication, Delete: o.del, ProbeRate: probeRate, Prefix: o.prefix, Org: o.org, Orgs: o.orgs, Seed: o.seed,
 		TStart: time.Now().UnixMilli(), Args: os.Args, Capsule: json.RawMessage("null"),
 		Versions: map[string]string{}, CapsuleLive: map[string]string{},
 	}
 	if o.del {
 		m.DeleteRate = o.deleteRate
 	}
-	if o.mode == "capsule" {
+	if o.isCapsule() {
 		m.NsRetryPolicy = nsRetryPolicy
 	}
 	if o.holdEvery > 0 {

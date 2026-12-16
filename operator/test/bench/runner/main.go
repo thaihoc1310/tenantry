@@ -15,6 +15,9 @@
 //	           the Workspace's hard values, and every replicated object in
 //	           every Namespace (-no-replication: no GlobalTenantResource,
 //	           the Namespaces instead of the copies)
+//	capsule-default  Capsule chart defaults, with Namespaces created as a tenant owner
+//	edgenet          one EdgeNet Tenant per Workspace: its core Namespace and one SubNamespace,
+//	                 ready when both carry the quota, the owner, the LimitRange and the NetworkPolicies
 //	plain      Namespaces with a ResourceQuota, the LimitRange and the
 //	           NetworkPolicies, written directly; usable = every create returned
 //
@@ -32,6 +35,8 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"math"
+	"math/rand/v2"
 	"net/netip"
 	"os"
 	"os/signal"
@@ -56,6 +61,8 @@ import (
 type options struct {
 	mode          string
 	n, start, k   int
+	orgs          int
+	seed          int64
 	rate          float64
 	network       bool
 	noReplication bool
@@ -74,8 +81,10 @@ type options struct {
 
 type runner struct {
 	options
-	dyn     dynamic.Interface // the runner's own writes and watches
-	dynAsOp dynamic.Interface // capsule mode: Namespaces created as the operator
+	dyn     dynamic.Interface            // the runner's own writes and watches
+	dynAsOp dynamic.Interface            // capsule mode: Namespaces created as the operator
+	owners  map[string]dynamic.Interface // capsule-default: one client per organization
+	edge    *edgeState
 	cs      kubernetes.Interface
 	render  render.Options
 	want    []string // Kind/name of every replicated object (capsule mode)
@@ -95,10 +104,12 @@ type runner struct {
 func main() {
 	var o options
 	kubeconfig := flag.String("kubeconfig", os.Getenv("KUBECONFIG"), "kubeconfig")
-	flag.StringVar(&o.mode, "mode", "tenantry", "tenantry | dedicated | capsule | plain")
+	flag.StringVar(&o.mode, "mode", "tenantry", "tenantry | dedicated | capsule | capsule-default | plain | edgenet")
 	flag.IntVar(&o.n, "n", 10, "tenants to create")
 	flag.IntVar(&o.start, "start", 0, "index of the first tenant (to grow an existing population)")
 	flag.Float64Var(&o.rate, "rate", 0.2, "arrivals (and, with -delete, deletions) per second")
+	flag.Int64Var(&o.seed, "seed", 0, "random arrival schedule seed (0: fixed intervals)")
+	flag.IntVar(&o.orgs, "orgs", 1, "organizations, assigned in round-robin order")
 	flag.IntVar(&o.k, "namespaces", 2, "Namespaces per tenant")
 	flag.BoolVar(&o.network, "network", true, "give each tenant a /26 and its NetworkPolicies")
 	flag.BoolVar(&o.noReplication, "no-replication", false, "capsule mode: no GlobalTenantResource")
@@ -124,14 +135,20 @@ func main() {
 	flag.Parse()
 
 	switch o.mode {
-	case "tenantry", "dedicated", "capsule", "plain":
+	case "tenantry", "dedicated", "capsule", "capsule-default", "plain", "edgenet":
 	default:
 		log.Fatalf("unknown mode %q", o.mode)
 	}
-	if o.rate <= 0 {
+	if o.rate <= 0 || math.IsNaN(o.rate) || math.IsInf(o.rate, 0) {
 		log.Fatal("-rate must be > 0")
 	}
-	if o.noReplication && o.mode != "capsule" {
+	if o.orgs < 1 || o.k < 1 || o.n < 1 || o.start < 0 || o.timeout <= 0 {
+		log.Fatal("-orgs, -namespaces, -n and -timeout must be positive and -start must be nonnegative")
+	}
+	if o.mode == "dedicated" && o.orgs != 1 {
+		log.Fatal("dedicated mode uses a single grant and requires -orgs=1")
+	}
+	if o.noReplication && !o.isCapsule() {
 		log.Fatal("-no-replication is for capsule mode")
 	}
 	if o.deleteRate <= 0 {
@@ -190,7 +207,27 @@ func main() {
 		}
 	}
 	r.build()
-	r.watch(ctx)
+	if o.mode == "capsule-default" {
+		r.owners = make(map[string]dynamic.Interface)
+		for _, it := range r.ordered {
+			org := r.orgFor(it.idx)
+			if r.owners[org] == nil {
+				asOwner := rest.CopyConfig(cfg)
+				asOwner.Impersonate = rest.ImpersonationConfig{
+					UserName: "bench-owner-" + org,
+					Groups:   []string{"projectcapsule.dev", ownerGroup(org)},
+				}
+				r.owners[org] = dynamic.NewForConfigOrDie(asOwner)
+			}
+		}
+	}
+	if o.mode == "edgenet" {
+		if err := r.setupEdge(ctx); err != nil {
+			log.Fatal(err)
+		}
+	} else {
+		r.watch(ctx)
+	}
 
 	probeDone := make(chan struct{})
 	probeCtx, stopProbe := context.WithCancel(context.Background())
@@ -268,11 +305,20 @@ func (r *runner) run(ctx context.Context, holds *holdLog, itemsPath string) (tim
 	}
 	t0 := time.Now().Add(2 * time.Second)
 	base := 0
+	arrivals := rand.New(rand.NewPCG(uint64(r.seed), 0))
+	var elapsed time.Duration
 	for j, it := range r.ordered {
 		if ctx.Err() != nil {
 			return timedOut
 		}
-		it.intended = t0.Add(time.Duration(float64(j-base) / r.rate * float64(time.Second)))
+		if r.seed == 0 {
+			elapsed = time.Duration(float64(j-base) / r.rate * float64(time.Second))
+		} else if j > base {
+			elapsed += time.Duration(arrivals.ExpFloat64() / r.rate * float64(time.Second))
+		}
+		r.mu.Lock()
+		it.intended = t0.Add(elapsed)
+		r.mu.Unlock()
 		sleepCtx(ctx, time.Until(it.intended))
 		wg.Add(1)
 		go func(it *item) {
@@ -282,20 +328,24 @@ func (r *runner) run(ctx context.Context, holds *holdLog, itemsPath string) (tim
 			r.mu.Unlock()
 			err := r.create(ctx, it)
 			r.mu.Lock()
-			it.ack = time.Now()
+			now := time.Now()
+			if it.ack.IsZero() {
+				it.ack = now
+				r.createdN.Add(1)
+			}
 			if err != nil {
 				it.err = err.Error()
 				r.markFailed(it)
-			} else if r.mode == "plain" {
-				r.markReady(it, it.ack)
+			} else if r.mode == "plain" || r.mode == "edgenet" {
+				r.markReady(it, now)
 			}
 			r.mu.Unlock()
-			r.createdN.Add(1)
 		}(it)
 		if r.holdEvery > 0 && (j+1)%r.holdEvery == 0 && j+1 < len(r.ordered) {
 			hold(j + 1)
 			// The schedule starts again after the hold: holding is not lag.
 			t0, base = time.Now().Add(time.Second), j+1
+			elapsed = 0
 		}
 	}
 	wg.Wait()
@@ -335,7 +385,7 @@ func sleepCtx(ctx context.Context, d time.Duration) {
 
 // build names the tenants of this run.
 func (r *runner) build() {
-	if r.mode == "capsule" && !r.noReplication {
+	if r.isCapsule() && !r.noReplication {
 		r.want = replicated(render.Replication(r.workspace(0, "probe")))
 	}
 	for i := r.start; i < r.start+r.n; i++ {
@@ -360,11 +410,12 @@ var resources = v1.ResourceList{
 func (r *runner) workspace(idx int, name string) *v1.PlatformWorkspace {
 	ws := &v1.PlatformWorkspace{}
 	ws.Name = name
+	org := r.orgFor(idx)
 	ws.Spec = v1.PlatformWorkspaceSpec{
-		OrganizationID: r.org, WorkspaceID: "ws-" + name, ClusterID: "cluster-a", DisplayName: name,
+		OrganizationID: org, WorkspaceID: "ws-" + name, ClusterID: "cluster-a", DisplayName: name,
 		NamespaceQuota: int32(r.k + 1), Resources: resources,
 		Compute:        v1.Compute{Mode: v1.ComputeShared, SharedPoolID: r.pool},
-		AccessBindings: []v1.AccessBinding{{GroupSubject: "oidc:" + render.OrgULID(r.org) + ":group_owner", Role: v1.RoleTenantOwner}},
+		AccessBindings: []v1.AccessBinding{{GroupSubject: ownerGroup(org), Role: v1.RoleTenantOwner}},
 	}
 	if r.mode == "dedicated" {
 		ws.Spec.Compute = v1.Compute{Mode: v1.ComputeDedicated, DedicatedNodeGrantID: r.grant, NodeName: r.node}
@@ -377,6 +428,17 @@ func (r *runner) workspace(idx int, name string) *v1.PlatformWorkspace {
 	}
 	return ws
 }
+
+func (o options) isCapsule() bool { return o.mode == "capsule" || o.mode == "capsule-default" }
+
+func (r *runner) orgFor(idx int) string {
+	if r.orgs <= 1 {
+		return r.org
+	}
+	return fmt.Sprintf("%s-%02d", r.org, idx%r.orgs+1)
+}
+
+func ownerGroup(org string) string { return "oidc:" + render.OrgULID(org) + ":group_owner" }
 
 // block is the idx-th /26 from base.
 func block(base netip.Addr, idx int) string {
