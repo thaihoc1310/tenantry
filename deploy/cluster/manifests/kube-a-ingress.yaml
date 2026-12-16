@@ -1,10 +1,10 @@
-# https://kube-a.<zone>: kubectl (kubelogin) and Headlamp reach Capsule Proxy
+# https://kube-a.<zone>: kubectl (kubelogin) and Headlamp reach tenantry-proxy
 # here. Traefik terminates TLS with this host's own certificate.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: capsule-proxy
-  namespace: capsule-system
+  name: tenantry-proxy
+  namespace: tenantry-operator
   annotations:
     cert-manager.io/cluster-issuer: __CLUSTER_ISSUER__
 spec:
@@ -20,5 +20,5 @@ spec:
             pathType: Prefix
             backend:
               service:
-                name: capsule-proxy
-                port: {name: proxy}
+                name: tenantry-proxy
+                port: {number: 9001}

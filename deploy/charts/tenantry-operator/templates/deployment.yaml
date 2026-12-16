@@ -50,6 +50,12 @@ spec:
             {{- if .Values.metrics.enabled }}
             - --metrics-bind-address=:8443
             {{- end }}
+            {{- if .Values.webhook.enabled }}
+            - --webhook-port={{ .Values.webhook.port }}
+            - --webhook-cert-dir=/tmp/k8s-webhook-server/serving-certs
+            {{- else }}
+            - --webhook-port=0
+            {{- end }}
             - --zap-encoder=json
           {{- with include "tenantry-operator.goMemLimit" . }}
           env:
@@ -63,14 +69,30 @@ spec:
             - name: metrics
               containerPort: 8443
             {{- end }}
+            {{- if .Values.webhook.enabled }}
+            - name: webhook
+              containerPort: {{ .Values.webhook.port }}
+            {{- end }}
           livenessProbe:
             httpGet: { path: /healthz, port: probes }
           readinessProbe:
             httpGet: { path: /readyz, port: probes }
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
+          {{- if .Values.webhook.enabled }}
+          volumeMounts:
+            - name: webhook-certs
+              mountPath: /tmp/k8s-webhook-server/serving-certs
+              readOnly: true
+          {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities:
               drop: [ALL]
+      {{- if .Values.webhook.enabled }}
+      volumes:
+        - name: webhook-certs
+          secret:
+            secretName: tenantry-operator-webhook-tls
+      {{- end }}

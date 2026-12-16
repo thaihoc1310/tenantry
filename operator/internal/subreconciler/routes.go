@@ -73,7 +73,7 @@ func route(ctx context.Context, c client.Client, scheme *runtime.Scheme, ws *v1.
 	case err != nil:
 		return "", err
 	}
-	if ns.Labels[render.LabelCapsuleTenant] != ws.Name {
+	if ns.Labels[v1.LabelWorkspace] != ws.Name {
 		return "Namespace " + r.Namespace + " is not a Namespace of this Workspace", nil
 	}
 	if ns.DeletionTimestamp != nil {

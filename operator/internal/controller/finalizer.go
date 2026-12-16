@@ -20,9 +20,14 @@ import (
 	"github.com/thaihoc1310/tenantry/operator/internal/subreconciler"
 )
 
-// finalize is the in-cluster part of a delete, in the order of
-// IMPLEMENTATION-PLAN §4.3. Every pass starts over from the top and skips
-// what is already done, so a restart in the middle is harmless.
+// pvcProtectionFinalizer is Kubernetes's built-in finalizer keeping a PVC
+// alive while a Pod still mounts it. Custom finalizers are stripped on PVCs in
+// terminating Workspace Namespaces; pvc-protection is preserved.
+const pvcProtectionFinalizer = "kubernetes.io/pvc-protection"
+
+// finalize is the in-cluster part of a native Workspace delete. Every pass
+// starts over from the top and skips what is already done, so a restart in the
+// middle is harmless.
 func (r *PlatformWorkspaceReconciler) finalize(ctx context.Context, ws *v1.PlatformWorkspace) (ctrl.Result, error) {
 	if !controllerutil.ContainsFinalizer(ws, v1.WorkspaceFinalizer) {
 		return ctrl.Result{}, nil
@@ -34,64 +39,48 @@ func (r *PlatformWorkspaceReconciler) finalize(ctx context.Context, ws *v1.Platf
 		return ctrl.Result{RequeueAfter: recheck}, client.IgnoreNotFound(r.patchStatus(ctx, before, ws))
 	}
 
-	tenant := &unstructured.Unstructured{}
-	tenant.SetGroupVersionKind(render.TenantGVK)
-	err := r.Get(ctx, client.ObjectKey{Name: ws.Name}, tenant)
-	if err != nil && !apierrors.IsNotFound(err) {
-		return ctrl.Result{}, err
-	}
-	tenantExists := err == nil
-
-	if tenantExists {
-		// 1. The tenant loses its rights first: owners but the operator and
-		// every RoleBinding go, and Capsule removes them from the Namespaces.
-		if !r.revoked(tenant) {
-			revoked := ws.DeepCopy()
-			revoked.Spec.Cordoned = subreconciler.TenantCordoned(tenant) // unchanged until step 2
-			if _, err := subreconciler.ApplyTenant(ctx, r.Client, r.Scheme(), revoked, r.Render, true); err != nil {
-				return ctrl.Result{}, err
-			}
-			return progress("removing the tenant's owners and RoleBindings")
-		}
-		if !subreconciler.TenantReconciled(tenant) {
-			return progress("waiting for Capsule to remove the tenant's RoleBindings")
-		}
-		// 2. Uncordon: Capsule refuses even the operator's writes in a
-		// cordoned Tenant, deleting its Namespaces included.
-		if subreconciler.TenantCordoned(tenant) {
-			uncordoned := ws.DeepCopy()
-			uncordoned.Spec.Cordoned = false
-			if _, err := subreconciler.ApplyTenant(ctx, r.Client, r.Scheme(), uncordoned, r.Render, true); err != nil {
-				return ctrl.Result{}, err
-			}
-			return progress("uncordoning the Tenant")
-		}
-	}
-
-	// 3. Every Namespace of the Tenant, from the portal or kubectl; PVCs and
-	// Pods go with them.
 	namespaces, err := subreconciler.TenantNamespaces(ctx, r.Client, ws)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
+
+	// 1. Revoke: delete all operator-owned RoleBindings and cordon every
+	// Workspace Namespace so tenant users lose access and cannot start new
+	// workloads while deletion proceeds.
+	cordonedVal := "true"
+	for i := range namespaces {
+		ns := &namespaces[i]
+		if err := subreconciler.DeleteManagedRoleBindings(ctx, r.Client, ns.Name); err != nil {
+			return ctrl.Result{}, err
+		}
+		if ns.Labels[v1.LabelCordoned] != cordonedVal {
+			if err := subreconciler.SetNamespaceLabel(ctx, r.Client, ns.Name, v1.LabelCordoned, &cordonedVal); err != nil && !apierrors.IsNotFound(err) {
+				return ctrl.Result{}, err
+			}
+		}
+	}
+
+	// 2. Delete all Workspace Namespaces and strip custom finalizers from PVCs
+	// inside terminating Workspace Namespaces (never strip Pod finalizers).
+	forced := ws.Annotations[v1.AnnotationForceDelete] == "true" && len(namespaces) > 0
 	if len(namespaces) > 0 {
-		var names []string
+		nsNames := names(namespaces)
 		for i := range namespaces {
-			names = append(names, namespaces[i].Name)
-			if namespaces[i].DeletionTimestamp == nil {
-				if err := r.Delete(ctx, &namespaces[i]); err != nil && !apierrors.IsNotFound(err) {
+			ns := &namespaces[i]
+			if ns.DeletionTimestamp == nil {
+				if err := r.Delete(ctx, ns); err != nil && !apierrors.IsNotFound(err) {
 					return ctrl.Result{}, err
 				}
 			}
+			if err := r.stripCustomPVCFinalizers(ctx, ns.Name); err != nil {
+				return ctrl.Result{}, err
+			}
 		}
-		slices.Sort(names)
 		switch {
-		case ws.Annotations[v1.AnnotationForceDelete] == "true":
-			// :force of a Platform Admin: stop waiting for the Namespaces;
-			// deleting the Tenant below leaves them to the garbage collector.
-			if tenantExists && tenant.GetDeletionTimestamp() == nil {
+		case forced:
+			if r.Recorder != nil {
 				r.Recorder.Eventf(ws, nil, corev1.EventTypeWarning, "ForceDelete", "Finalize",
-					"force-delete: not waiting for Namespaces %s", strings.Join(names, ", "))
+					"force-delete: not waiting for Namespaces %s", strings.Join(nsNames, ", "))
 			}
 		case time.Since(ws.DeletionTimestamp.Time) > r.BlockedAfter:
 			setCondition(ws, metav1.Condition{
@@ -100,46 +89,11 @@ func (r *PlatformWorkspaceReconciler) finalize(ctx context.Context, ws *v1.Platf
 			})
 			return ctrl.Result{RequeueAfter: 30 * time.Second}, client.IgnoreNotFound(r.patchStatus(ctx, before, ws))
 		default:
-			return progress("waiting for Namespaces to go away: " + strings.Join(names, ", "))
+			return progress("waiting for Namespaces to go away: " + strings.Join(nsNames, ", "))
 		}
 	}
 
-	// 4. The replication of the LimitRange, once the Namespaces are gone:
-	// deleting it prunes its copies, NetworkPolicies included, from
-	// Namespaces still terminating. It is not waited for. Capsule's
-	// finalizer on it only prunes copies, now gone with their Namespaces,
-	// but its controller gets to it after a backlog of resyncs, minutes
-	// under load. Then the Tenant itself; owner references would remove
-	// both too, but in no particular order.
-	rep := &unstructured.Unstructured{}
-	rep.SetGroupVersionKind(render.ReplicationGVK)
-	switch err := r.Get(ctx, client.ObjectKey{Name: ws.Name}, rep); {
-	case err == nil:
-		if rep.GetDeletionTimestamp() == nil {
-			if err := r.Delete(ctx, rep); err != nil && !apierrors.IsNotFound(err) {
-				return ctrl.Result{}, err
-			}
-		}
-	case !apierrors.IsNotFound(err):
-		return ctrl.Result{}, err
-	}
-	// Under :force with Namespaces still held (a stuck Pod), Capsule's own
-	// finalizer keeps the Tenant until they are gone: the Tenant is deleted
-	// but not waited for. Its owners and RoleBindings went in step 1, so
-	// nobody of the tenant reaches what is left.
-	forced := ws.Annotations[v1.AnnotationForceDelete] == "true" && len(namespaces) > 0
-	if tenantExists {
-		if tenant.GetDeletionTimestamp() == nil {
-			if err := r.Delete(ctx, tenant); err != nil && !apierrors.IsNotFound(err) {
-				return ctrl.Result{}, err
-			}
-		}
-		if !forced {
-			return progress("waiting for Tenant " + ws.Name + " to go away")
-		}
-	}
-
-	// 5. The IPPool, once Calico gives out no address of the CIDR: the
+	// 3. The IPPool, once Calico gives out no address of the CIDR: the
 	// Namespaces and their Pods are gone, so only a leak would hold one.
 	// Deleting the pool through the Calico API server releases its blocks;
 	// the CIDR is free for another Workspace once they are gone too.
@@ -181,7 +135,7 @@ func (r *PlatformWorkspaceReconciler) finalize(ctx context.Context, ws *v1.Platf
 		}
 	}
 
-	// 6. Dedicated: the node keeps the Organization's label and taint and
+	// 4. Dedicated: the node keeps the Organization's label and taint and
 	// the other Workspaces' labels, only this Workspace's goes.
 	if ws.Spec.Compute.Mode == v1.ComputeDedicated && ws.Spec.Compute.NodeName != "" {
 		node := &corev1.Node{}
@@ -197,26 +151,51 @@ func (r *PlatformWorkspaceReconciler) finalize(ctx context.Context, ws *v1.Platf
 		}
 	}
 
-	// 7. Done: the CR goes, and the worker releases what the Workspace held.
-	// A pass that read a stale copy may find the CR already gone: done too.
-	if r.Proxy != nil {
-		r.Proxy.Forget(ws.Name)
-	}
-	if r.Replicas != nil {
-		r.Replicas.Forget(ws.Name)
-	}
+	// 5. Done: forget applied cache, emit ForceDeleteLeftovers if forced, and
+	// remove the Workspace finalizer.
 	subreconciler.ForgetApplied(ws.Spec.WorkspaceID)
-	if forced {
+	if forced && r.Recorder != nil {
 		r.Recorder.Eventf(ws, nil, corev1.EventTypeWarning, "ForceDeleteLeftovers", "Finalize",
-			"force-delete left Tenant %s and Namespaces %s terminating; stuck Pods: %s",
-			ws.Name, strings.Join(names(namespaces), ", "), r.stuckPods(ctx, namespaces))
+			"force-delete left Namespaces %s terminating; stuck Pods: %s",
+			strings.Join(names(namespaces), ", "), r.stuckPods(ctx, namespaces))
 	}
 	controllerutil.RemoveFinalizer(ws, v1.WorkspaceFinalizer)
 	return ctrl.Result{}, client.IgnoreNotFound(r.Update(ctx, ws))
 }
 
+// stripCustomPVCFinalizers removes any non-built-in finalizers from PVCs in ns
+// so custom/foreign PVC finalizers cannot block Workspace Namespace deletion.
+// Pod finalizers are never touched.
+func (r *PlatformWorkspaceReconciler) stripCustomPVCFinalizers(ctx context.Context, ns string) error {
+	var pvcs corev1.PersistentVolumeClaimList
+	if err := r.List(ctx, &pvcs, client.InNamespace(ns)); err != nil {
+		return err
+	}
+	for i := range pvcs.Items {
+		pvc := &pvcs.Items[i]
+		if len(pvc.Finalizers) == 0 {
+			continue
+		}
+		var kept []string
+		for _, f := range pvc.Finalizers {
+			if f == pvcProtectionFinalizer {
+				kept = append(kept, f)
+			}
+		}
+		if len(kept) == len(pvc.Finalizers) {
+			continue
+		}
+		orig := pvc.DeepCopy()
+		pvc.Finalizers = kept
+		if err := r.Patch(ctx, pvc, client.MergeFrom(orig)); err != nil && !apierrors.IsNotFound(err) {
+			return err
+		}
+	}
+	return nil
+}
+
 func names(namespaces []corev1.Namespace) []string {
-	var out []string
+	out := make([]string, 0, len(namespaces))
 	for _, ns := range namespaces {
 		out = append(out, ns.Name)
 	}
@@ -244,18 +223,6 @@ func (r *PlatformWorkspaceReconciler) stuckPods(ctx context.Context, namespaces 
 	}
 	slices.Sort(out)
 	return strings.Join(out, ", ")
-}
-
-// revoked is true once the live Tenant has no owner but the operator and no
-// additional RoleBinding.
-func (r *PlatformWorkspaceReconciler) revoked(tenant *unstructured.Unstructured) bool {
-	owners, _, _ := unstructured.NestedSlice(tenant.Object, "spec", "owners")
-	bindings, _, _ := unstructured.NestedSlice(tenant.Object, "spec", "additionalRoleBindings")
-	if len(bindings) > 0 || len(owners) != 1 {
-		return false
-	}
-	o, _ := owners[0].(map[string]any)
-	return o["kind"] == "ServiceAccount" && o["name"] == r.Render.OperatorServiceAccount
 }
 
 // describe names each terminating Namespace with what Kubernetes says holds it.

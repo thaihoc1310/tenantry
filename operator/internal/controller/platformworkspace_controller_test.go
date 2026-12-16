@@ -8,16 +8,19 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/api/equality"
+	networkingv1 "k8s.io/api/networking/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/managedfields"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/tools/events"
+	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	v1 "github.com/thaihoc1310/tenantry/operator/api/v1alpha1"
 	"github.com/thaihoc1310/tenantry/operator/internal/render"
@@ -57,18 +60,8 @@ func condition(ws *v1.PlatformWorkspace, typ string) metav1.Condition {
 	return metav1.Condition{Type: typ, Status: "absent"}
 }
 
-func owners(tenant *unstructured.Unstructured) []string {
-	list, _, _ := unstructured.NestedSlice(tenant.Object, "spec", "owners")
-	var out []string
-	for _, o := range list {
-		m := o.(map[string]any)
-		out = append(out, m["kind"].(string)+":"+m["name"].(string))
-	}
-	return out
-}
-
-// Create → Tenant with the right owners → Capsule Ready → Workspace Ready,
-// its Namespace created; a second pass changes nothing.
+// Create → single native reconcile → Workspace Ready with Namespace, LimitRange,
+// and RoleBindings; a second pass changes nothing; drift is restored.
 func TestWorkspaceProvisioning(t *testing.T) {
 	needEnv(t)
 	ctx := context.Background()
@@ -77,74 +70,70 @@ func TestWorkspaceProvisioning(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if res := reconcileOnce(t, r, "acme-solar"); res.RequeueAfter == 0 {
-		t.Error("waiting for Capsule should requeue")
+	if res := reconcileOnce(t, r, "acme-solar"); res.RequeueAfter != 0 {
+		t.Errorf("native provisioning should be Ready immediately without requeue: %+v", res)
 	}
 	ws := getWorkspace(t, "acme-solar")
 	if !slices.Contains(ws.Finalizers, v1.WorkspaceFinalizer) {
 		t.Errorf("finalizers %v", ws.Finalizers)
 	}
-	if ws.Status.Phase != v1.PhaseProvisioning || condition(ws, v1.ConditionCapsuleTenantReady).Reason != subreconciler.ReasonProgressing {
-		t.Errorf("before Capsule: phase %s, %+v", ws.Status.Phase, condition(ws, v1.ConditionCapsuleTenantReady))
-	}
-	tenant := getTenant(t, "acme-solar")
-	want := []string{"Group:oidc:org_01jabc:group_owner", "ServiceAccount:" + operatorSA}
-	if got := owners(tenant); !slices.Equal(got, want) {
-		t.Errorf("owners %v, want %v", got, want)
-	}
-	if refs := tenant.GetOwnerReferences(); len(refs) != 1 || refs[0].Name != "acme-solar" || refs[0].Controller == nil || !*refs[0].Controller {
-		t.Errorf("owner references %+v", refs)
-	}
-	if prefix, _, _ := unstructured.NestedBool(tenant.Object, "spec", "forceTenantPrefix"); !prefix {
-		t.Error("forceTenantPrefix not set")
-	}
-
-	capsuleReconciles(t, "acme-solar")
-	if res := reconcileOnce(t, r, "acme-solar"); res.RequeueAfter != 0 {
-		t.Errorf("a Ready Workspace should not requeue: %+v", res)
-	}
-	ws = getWorkspace(t, "acme-solar")
 	for _, typ := range baseConditions {
 		if c := condition(ws, typ); c.Status != metav1.ConditionTrue {
 			t.Errorf("%s: %+v", typ, c)
 		}
 	}
-	if ws.Status.Phase != v1.PhaseReady || ws.Status.ObservedGeneration != ws.Generation || ws.Status.CapsuleTenantRef != "acme-solar" {
+	if ws.Status.Phase != v1.PhaseReady || ws.Status.ObservedGeneration != ws.Generation || ws.Status.CapsuleTenantRef != "" {
 		t.Errorf("status %+v", ws.Status)
 	}
 	ns := &corev1.Namespace{}
 	if err := testClient.Get(ctx, client.ObjectKey{Name: "acme-solar-frontend"}, ns); err != nil {
 		t.Fatalf("Namespace of spec.namespaces: %v", err)
 	}
-	if ns.Labels[render.LabelCapsuleTenant] != "acme-solar" || ns.Labels[v1.LabelWorkspaceID] != "ws-acme-solar" {
+	if ns.Labels[v1.LabelWorkspace] != "acme-solar" || ns.Labels[v1.LabelWorkspaceID] != "ws-acme-solar" {
 		t.Errorf("Namespace labels %v", ns.Labels)
 	}
+	if ns.Annotations[v1.AnnotationAllowedStorageClasses] != "standard" {
+		t.Errorf("Namespace annotations %v", ns.Annotations)
+	}
+	lr := &corev1.LimitRange{}
+	if err := testClient.Get(ctx, client.ObjectKey{Namespace: "acme-solar-frontend", Name: render.LimitRangeName}, lr); err != nil {
+		t.Fatalf("LimitRange: %v", err)
+	}
+	rb := &rbacv1.RoleBinding{}
+	if err := testClient.Get(ctx, client.ObjectKey{Namespace: "acme-solar-frontend", Name: render.RoleBindingOwner}, rb); err != nil {
+		t.Fatalf("owner RoleBinding: %v", err)
+	}
 
-	// Idempotent: applying again changes neither the Tenant nor the status.
-	tenantVersion, wsVersion := getTenant(t, "acme-solar").GetResourceVersion(), getWorkspace(t, "acme-solar").ResourceVersion
+	// Idempotent: applying again changes neither the RoleBinding nor the status.
+	rbVersion, wsVersion := rb.ResourceVersion, ws.ResourceVersion
 	reconcileOnce(t, r, "acme-solar")
 	reconcileOnce(t, r, "acme-solar")
-	if v := getTenant(t, "acme-solar").GetResourceVersion(); v != tenantVersion {
-		t.Errorf("Tenant changed on a second apply: %s → %s", tenantVersion, v)
+	if err := testClient.Get(ctx, client.ObjectKey{Namespace: "acme-solar-frontend", Name: render.RoleBindingOwner}, rb); err != nil {
+		t.Fatal(err)
+	}
+	if rb.ResourceVersion != rbVersion {
+		t.Errorf("RoleBinding changed on a second apply: %s → %s", rbVersion, rb.ResourceVersion)
 	}
 	if v := getWorkspace(t, "acme-solar").ResourceVersion; v != wsVersion {
 		t.Errorf("PlatformWorkspace changed on a second pass: %s → %s", wsVersion, v)
 	}
 
-	// Someone edits the Tenant by hand: the next pass puts it back.
-	tenant = getTenant(t, "acme-solar")
-	_ = unstructured.SetNestedField(tenant.Object, false, "spec", "forceTenantPrefix")
-	if err := testClient.Update(ctx, tenant); err != nil {
+	// Drift on RoleBinding is restored.
+	rb.Subjects = nil
+	if err := testClient.Update(ctx, rb); err != nil {
 		t.Fatal(err)
 	}
 	reconcileOnce(t, r, "acme-solar")
-	if prefix, _, _ := unstructured.NestedBool(getTenant(t, "acme-solar").Object, "spec", "forceTenantPrefix"); !prefix {
-		t.Error("drift on the Tenant was not restored")
+	if err := testClient.Get(ctx, client.ObjectKey{Namespace: "acme-solar-frontend", Name: render.RoleBindingOwner}, rb); err != nil {
+		t.Fatal(err)
+	}
+	if len(rb.Subjects) != 1 || rb.Subjects[0].Name != "oidc:org_01jabc:group_owner" {
+		t.Errorf("drift on RoleBinding was not restored: %+v", rb.Subjects)
 	}
 }
 
-// Namespaces from kubectl show up as such; namespacesToDelete deletes only
-// Namespaces of the Tenant.
+// Namespaces from kubectl show up as such and receive policies/RBAC;
+// namespacesToDelete deletes only Namespaces of the Workspace.
 func TestWorkspaceNamespaces(t *testing.T) {
 	needEnv(t)
 	ctx := context.Background()
@@ -153,12 +142,10 @@ func TestWorkspaceNamespaces(t *testing.T) {
 		t.Fatal(err)
 	}
 	reconcileOnce(t, r, "acme-water")
-	capsuleReconciles(t, "acme-water")
-	reconcileOnce(t, r, "acme-water")
 
 	for name, labels := range map[string]map[string]string{
-		"acme-water-scratch": {render.LabelCapsuleTenant: "acme-water"}, // kubectl create ns, Capsule labels it
-		"acme-water-foreign": nil,                                       // not the Tenant's
+		"acme-water-scratch": {v1.LabelWorkspace: "acme-water"}, // kubectl create ns
+		"acme-water-foreign": nil,                               // not the Workspace's
 	} {
 		if err := testClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: labels}}); err != nil {
 			t.Fatal(err)
@@ -166,12 +153,10 @@ func TestWorkspaceNamespaces(t *testing.T) {
 	}
 	reconcileOnce(t, r, "acme-water")
 	ws := getWorkspace(t, "acme-water")
-	want := []v1.NamespaceStatus{
-		{Name: "acme-water-frontend", Source: v1.SourcePortal},
-		{Name: "acme-water-scratch", Source: v1.SourceKubectl},
-	}
-	if !equality.Semantic.DeepEqual(ws.Status.Namespaces, want) {
-		t.Errorf("status.namespaces %+v, want %+v", ws.Status.Namespaces, want)
+	if len(ws.Status.Namespaces) != 2 ||
+		ws.Status.Namespaces[0].Name != "acme-water-frontend" || ws.Status.Namespaces[0].Source != v1.SourcePortal ||
+		ws.Status.Namespaces[1].Name != "acme-water-scratch" || ws.Status.Namespaces[1].Source != v1.SourceKubectl {
+		t.Fatalf("status.namespaces %+v", ws.Status.Namespaces)
 	}
 
 	ws.Spec.Namespaces = []string{"frontend", "backend"}
@@ -181,7 +166,7 @@ func TestWorkspaceNamespaces(t *testing.T) {
 	}
 	reconcileOnce(t, r, "acme-water")
 	ws = getWorkspace(t, "acme-water")
-	if c := condition(ws, v1.ConditionCapsuleTenantReady); c.Reason != subreconciler.ReasonProgressing || !strings.Contains(c.Message, "acme-water-scratch") {
+	if c := condition(ws, v1.ConditionNamespacesReady); c.Reason != subreconciler.ReasonProgressing || !strings.Contains(c.Message, "acme-water-scratch") {
 		t.Errorf("while a Namespace goes away: %+v", c)
 	}
 	if ws.Status.Phase != v1.PhaseUpdating {
@@ -192,10 +177,9 @@ func TestWorkspaceNamespaces(t *testing.T) {
 	}
 	foreign := &corev1.Namespace{}
 	if err := testClient.Get(ctx, client.ObjectKey{Name: "acme-water-foreign"}, foreign); err != nil || foreign.DeletionTimestamp != nil {
-		t.Errorf("a Namespace outside the Tenant was deleted: %v %v", err, foreign.DeletionTimestamp)
+		t.Errorf("a Namespace outside the Workspace was deleted: %v %v", err, foreign.DeletionTimestamp)
 	}
 	finishNamespaceDeletion(t, "acme-water-scratch")
-	capsuleReplicates(t, "acme-water") // the new acme-water-backend gets its copies
 	reconcileOnce(t, r, "acme-water")
 	ws = getWorkspace(t, "acme-water")
 	if ws.Status.Phase != v1.PhaseReady || len(ws.Status.Namespaces) != 2 {
@@ -203,8 +187,9 @@ func TestWorkspaceNamespaces(t *testing.T) {
 	}
 }
 
-// The finalizer: rights go first, then the cordon, then the Namespaces, then
-// the Tenant, then the finalizer itself (IMPLEMENTATION-PLAN §4.3).
+// The native finalizer: revokes RoleBindings and cordons Namespaces, deletes
+// Namespaces and strips custom PVC finalizers, reports BlockedByFinalizer past
+// BlockedAfter, and removes the finalizer once Namespaces are gone.
 func TestWorkspaceFinalizer(t *testing.T) {
 	needEnv(t)
 	ctx := context.Background()
@@ -215,60 +200,57 @@ func TestWorkspaceFinalizer(t *testing.T) {
 		t.Fatal(err)
 	}
 	reconcileOnce(t, r, "acme-green")
-	capsuleReconciles(t, "acme-green")
-	reconcileOnce(t, r, "acme-green")
-	// Cordoned: Capsule would refuse the Namespace, so the operator waits.
 	ws = getWorkspace(t, "acme-green")
-	if c := condition(ws, v1.ConditionCapsuleTenantReady); c.Reason != subreconciler.ReasonCordoned {
+	if c := condition(ws, v1.ConditionNamespacesReady); c.Reason != subreconciler.ReasonCordoned {
 		t.Errorf("cordoned with a Namespace pending: %+v", c)
 	}
 	if err := testClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{
-		Name: "acme-green-frontend", Labels: map[string]string{render.LabelCapsuleTenant: "acme-green"},
+		Name: "acme-green-frontend", Labels: map[string]string{v1.LabelWorkspace: "acme-green"},
 	}}); err != nil {
 		t.Fatal(err)
 	}
+	reconcileOnce(t, r, "acme-green")
 
-	if err := testClient.Delete(ctx, ws); err != nil {
+	// Add a PVC with a custom finalizer and a built-in protection finalizer.
+	if err := testClient.Create(ctx, &corev1.PersistentVolumeClaim{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: "held", Namespace: "acme-green-frontend",
+			Finalizers: []string{"test.tenantry.io/hold", pvcProtectionFinalizer},
+		},
+		Spec: corev1.PersistentVolumeClaimSpec{
+			AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
+			Resources: corev1.VolumeResourceRequirements{
+				Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("1Gi")},
+			},
+		},
+	}); err != nil {
 		t.Fatal(err)
 	}
-	// 1. owners and RoleBindings go, the cordon stays.
+
+	if err := testClient.Delete(ctx, getWorkspace(t, "acme-green")); err != nil {
+		t.Fatal(err)
+	}
 	reconcileOnce(t, r, "acme-green")
-	tenant := getTenant(t, "acme-green")
-	if got := owners(tenant); !slices.Equal(got, []string{"ServiceAccount:" + operatorSA}) {
-		t.Errorf("owners after step 1: %v", got)
-	}
-	if _, found, _ := unstructured.NestedSlice(tenant.Object, "spec", "additionalRoleBindings"); found {
-		t.Error("additionalRoleBindings left after step 1")
-	}
-	if !subreconciler.TenantCordoned(tenant) {
-		t.Error("uncordoned before Capsule removed the tenant's rights")
-	}
-	if len(tenant.GetOwnerReferences()) != 1 {
-		t.Error("the revoked Tenant lost its owner reference")
-	}
 	if ws := getWorkspace(t, "acme-green"); ws.Status.Phase != v1.PhaseDeleting {
 		t.Errorf("phase %s, want Deleting", ws.Status.Phase)
 	}
-	reconcileOnce(t, r, "acme-green") // Capsule has not caught up: nothing more
-	if !subreconciler.TenantCordoned(getTenant(t, "acme-green")) {
-		t.Error("uncordoned before Capsule reconciled")
+	for _, rbName := range render.ManagedRoleBindingNames {
+		if err := testClient.Get(ctx, client.ObjectKey{Namespace: "acme-green-frontend", Name: rbName}, &rbacv1.RoleBinding{}); !apierrors.IsNotFound(err) {
+			t.Errorf("RoleBinding %s still present after step 1: %v", rbName, err)
+		}
 	}
-	// 2. uncordon.
-	capsuleReconciles(t, "acme-green")
-	reconcileOnce(t, r, "acme-green")
-	if subreconciler.TenantCordoned(getTenant(t, "acme-green")) {
-		t.Fatal("still cordoned after step 2")
-	}
-	// 3. Namespaces, the Tenant waits for them.
-	capsuleReconciles(t, "acme-green")
-	reconcileOnce(t, r, "acme-green")
 	ns := &corev1.Namespace{}
-	if err := testClient.Get(ctx, client.ObjectKey{Name: "acme-green-frontend"}, ns); err != nil || ns.DeletionTimestamp == nil {
-		t.Fatalf("Namespace not being deleted: %v", err)
+	if err := testClient.Get(ctx, client.ObjectKey{Name: "acme-green-frontend"}, ns); err != nil || ns.DeletionTimestamp == nil || ns.Labels[v1.LabelCordoned] != "true" {
+		t.Fatalf("Namespace state: err=%v deleting=%v labels=%v", err, ns.DeletionTimestamp != nil, ns.Labels)
 	}
-	if getTenant(t, "acme-green").GetDeletionTimestamp() != nil {
-		t.Error("Tenant deleted before its Namespaces were gone")
+	pvc := &corev1.PersistentVolumeClaim{}
+	if err := testClient.Get(ctx, client.ObjectKey{Namespace: "acme-green-frontend", Name: "held"}, pvc); err != nil {
+		t.Fatal(err)
 	}
+	if !slices.Equal(pvc.Finalizers, []string{pvcProtectionFinalizer}) {
+		t.Errorf("PVC finalizers = %v, want only [%s]", pvc.Finalizers, pvcProtectionFinalizer)
+	}
+
 	// Past the threshold: BlockedByFinalizer, naming the Namespace.
 	r.BlockedAfter = 0
 	reconcileOnce(t, r, "acme-green")
@@ -276,73 +258,16 @@ func TestWorkspaceFinalizer(t *testing.T) {
 		c.Reason != v1.ReasonBlockedByFinalizer || !strings.Contains(c.Message, "acme-green-frontend") {
 		t.Errorf("Deleting condition %+v", c)
 	}
-	// 4. Namespace gone → replication deleted but not waited for: Capsule's
-	// finalizer (here a stand-in) keeps it; the Tenant goes in the same pass
-	// (envtest has no garbage collector for owner references to matter) →
-	// 7. finalizer removed, the replication still terminating.
-	rep := &unstructured.Unstructured{}
-	rep.SetGroupVersionKind(render.ReplicationGVK)
-	if err := testClient.Get(ctx, client.ObjectKey{Name: "acme-green"}, rep); err != nil {
-		t.Fatal(err)
-	}
-	rep.SetFinalizers([]string{capsuleStandIn})
-	if err := testClient.Update(ctx, rep); err != nil {
-		t.Fatal(err)
-	}
+
 	finishNamespaceDeletion(t, "acme-green-frontend")
-	reconcileOnce(t, r, "acme-green")
-	if err := testClient.Get(ctx, client.ObjectKey{Name: "acme-green"}, rep); err != nil || rep.GetDeletionTimestamp() == nil {
-		t.Fatalf("GlobalTenantResource not being deleted: %v", err)
-	}
-	tenant = &unstructured.Unstructured{}
-	tenant.SetGroupVersionKind(render.TenantGVK)
-	if err := testClient.Get(ctx, client.ObjectKey{Name: "acme-green"}, tenant); !apierrors.IsNotFound(err) {
-		t.Fatalf("the Tenant waits for the replication: %v", err)
-	}
 	reconcileOnce(t, r, "acme-green")
 	if err := testClient.Get(ctx, client.ObjectKey{Name: "acme-green"}, &v1.PlatformWorkspace{}); !apierrors.IsNotFound(err) {
 		t.Errorf("PlatformWorkspace still there: %v", err)
 	}
-
-	// A Workspace made again under the same name waits for the old
-	// replication, which names the old one as its controller, then makes
-	// its own.
-	again := newWorkspace("acme-green")
-	if err := testClient.Create(ctx, again); err != nil {
-		t.Fatal(err)
-	}
-	reconcileOnce(t, r, "acme-green")
-	capsuleReconciles(t, "acme-green")
-	reconcileOnce(t, r, "acme-green")
-	if c := condition(getWorkspace(t, "acme-green"), v1.ConditionPolicyReady); c.Reason != subreconciler.ReasonProgressing ||
-		!strings.Contains(c.Message, "deleted GlobalTenantResource") {
-		t.Errorf("PolicyReady with the old replication terminating: %+v", c)
-	}
-	if err := testClient.Get(ctx, client.ObjectKey{Name: "acme-green"}, rep); err != nil {
-		t.Fatal(err)
-	}
-	rep.SetFinalizers(nil)
-	if err := testClient.Update(ctx, rep); err != nil {
-		t.Fatal(err)
-	}
-	reconcileOnce(t, r, "acme-green")
-	if err := testClient.Get(ctx, client.ObjectKey{Name: "acme-green"}, rep); err != nil || rep.GetDeletionTimestamp() != nil {
-		t.Fatalf("no new GlobalTenantResource: %v", err)
-	}
-	if refs := rep.GetOwnerReferences(); len(refs) != 1 || refs[0].UID != getWorkspace(t, "acme-green").UID {
-		t.Errorf("new GlobalTenantResource owned by %+v", refs)
-	}
-	if c := condition(getWorkspace(t, "acme-green"), v1.ConditionPolicyReady); c.Reason == subreconciler.ReasonRejected || c.Reason == subreconciler.ReasonApplyFailed {
-		t.Errorf("PolicyReady after the old replication went: %+v", c)
-	}
 }
 
-// capsuleStandIn stands for Capsule's finalizer on a GlobalTenantResource.
-const capsuleStandIn = "capsule.test/finalizer"
-
-// The quota: PolicyReady waits until Capsule's GlobalResourceQuota carries
-// the Workspace's hard, and its usage becomes status.usage.
-func TestWorkspacePolicy(t *testing.T) {
+// Usage is computed directly from active Pods and PVCs across live Namespaces.
+func TestWorkspaceUsage(t *testing.T) {
 	needEnv(t)
 	ctx := context.Background()
 	r := newWorkspaceReconciler()
@@ -352,32 +277,27 @@ func TestWorkspacePolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	reconcileOnce(t, r, "acme-sun")
-	quota, _, _ := unstructured.NestedSlice(getTenant(t, "acme-sun").Object, "spec", "rules")
-	if q := quota[len(quota)-1].(map[string]any)["quota"]; q == nil {
-		t.Fatalf("no quota rule in %v", quota)
-	}
-	capsuleReconciles(t, "acme-sun")
-	reconcileOnce(t, r, "acme-sun")
-	if c := condition(getWorkspace(t, "acme-sun"), v1.ConditionPolicyReady); c.Reason != subreconciler.ReasonProgressing {
-		t.Errorf("before the GlobalResourceQuota: %+v", c)
-	}
-
-	// Capsule still has the old hard.
-	capsuleQuota(t, "acme-sun", map[string]any{"requests.cpu": "1", "pods": "20"},
-		map[string]map[string]any{"acme-sun-frontend": {"requests.cpu": "300m", "pods": "2"}})
-	reconcileOnce(t, r, "acme-sun")
-	if c := condition(getWorkspace(t, "acme-sun"), v1.ConditionPolicyReady); c.Reason != subreconciler.ReasonProgressing ||
-		!strings.Contains(c.Message, "requests.cpu=2") {
-		t.Errorf("with a stale hard: %+v", c)
-	}
-
-	q := &unstructured.Unstructured{}
-	q.SetGroupVersionKind(render.QuotaGVK)
-	if err := testClient.Get(ctx, client.ObjectKey{Name: "acme-sun-workspace"}, q); err != nil {
+	if err := testClient.Create(ctx, &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "web", Namespace: "acme-sun-frontend"},
+		Spec: corev1.PodSpec{Containers: []corev1.Container{{
+			Name: "c", Image: "docker.io/library/pause:3.10",
+			Resources: corev1.ResourceRequirements{
+				Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("300m"), corev1.ResourceMemory: resource.MustParse("128Mi")},
+				Limits:   corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("500m"), corev1.ResourceMemory: resource.MustParse("256Mi")},
+			},
+		}}},
+	}); err != nil {
 		t.Fatal(err)
 	}
-	_ = unstructured.SetNestedField(q.Object, "2000m", "status", "total", "hard", "requests.cpu")
-	if err := testClient.Status().Update(ctx, q); err != nil {
+	if err := testClient.Create(ctx, &corev1.PersistentVolumeClaim{
+		ObjectMeta: metav1.ObjectMeta{Name: "data", Namespace: "acme-sun-frontend"},
+		Spec: corev1.PersistentVolumeClaimSpec{
+			AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
+			Resources: corev1.VolumeResourceRequirements{
+				Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("5Gi")},
+			},
+		},
+	}); err != nil {
 		t.Fatal(err)
 	}
 	reconcileOnce(t, r, "acme-sun")
@@ -385,16 +305,18 @@ func TestWorkspacePolicy(t *testing.T) {
 	if c := condition(ws, v1.ConditionPolicyReady); c.Status != metav1.ConditionTrue || ws.Status.Phase != v1.PhaseReady {
 		t.Errorf("PolicyReady %+v, phase %s", c, ws.Status.Phase)
 	}
-	cpu := ws.Status.Usage["requests.cpu"]
-	if cpu.String() != "300m" || len(ws.Status.Namespaces) != 1 {
+	cpu := ws.Status.Usage[subreconciler.ResourceRequestsCPU]
+	storage := ws.Status.Usage[subreconciler.ResourceRequestsStorage]
+	if cpu.String() != "300m" || storage.String() != "5Gi" || len(ws.Status.Namespaces) != 1 {
 		t.Fatalf("usage %v, namespaces %+v", ws.Status.Usage, ws.Status.Namespaces)
 	}
-	if pods := ws.Status.Namespaces[0].Usage["pods"]; pods.String() != "2" {
+	if pods := ws.Status.Namespaces[0].Usage[subreconciler.ResourcePods]; pods.String() != "1" {
 		t.Errorf("Namespace usage %v", ws.Status.Namespaces[0].Usage)
 	}
 }
 
-// A Platform Admin's :force stops waiting for Namespaces.
+// A Platform Admin's :force stops waiting for Namespaces and emits both
+// ForceDelete and ForceDeleteLeftovers events.
 func TestWorkspaceForceDelete(t *testing.T) {
 	needEnv(t)
 	ctx := context.Background()
@@ -405,78 +327,47 @@ func TestWorkspaceForceDelete(t *testing.T) {
 		t.Fatal(err)
 	}
 	reconcileOnce(t, r, "acme-wind")
-	capsuleReconciles(t, "acme-wind")
-	reconcileOnce(t, r, "acme-wind")
+	if err := testClient.Create(ctx, &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "stuck", Namespace: "acme-wind-frontend", Finalizers: []string{"test.tenantry.io/hold"}},
+		Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "c", Image: "docker.io/library/pause:3.10"}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if err := testClient.Delete(ctx, getWorkspace(t, "acme-wind")); err != nil {
 		t.Fatal(err)
 	}
-	// Capsule 0.15 keeps a Tenant until its Namespaces are gone.
-	tenant := getTenant(t, "acme-wind")
-	tenant.SetFinalizers([]string{"controller.projectcapsule.dev/finalize"})
-	if err := testClient.Update(ctx, tenant); err != nil {
-		t.Fatal(err)
-	}
-	reconcileOnce(t, r, "acme-wind") // step 1
-	capsuleReconciles(t, "acme-wind")
-	reconcileOnce(t, r, "acme-wind") // Namespace deleted, not waited for; replication deleted
-	reconcileOnce(t, r, "acme-wind") // Tenant deleted, not waited for either; the CR goes
+	reconcileOnce(t, r, "acme-wind")
 	if err := testClient.Get(ctx, client.ObjectKey{Name: "acme-wind"}, &v1.PlatformWorkspace{}); !apierrors.IsNotFound(err) {
-		reconcileOnce(t, r, "acme-wind")
-		if err := testClient.Get(ctx, client.ObjectKey{Name: "acme-wind"}, &v1.PlatformWorkspace{}); !apierrors.IsNotFound(err) {
-			t.Fatalf("PlatformWorkspace still there: %v", err)
-		}
-	}
-	tenant = getTenant(t, "acme-wind")
-	if tenant.GetDeletionTimestamp() == nil {
-		t.Error("Tenant not deleted under force-delete")
-	}
-	// What is left is out of the tenant's reach: owners and RoleBindings went first.
-	if got := owners(tenant); !slices.Equal(got, []string{"ServiceAccount:" + operatorSA}) {
-		t.Errorf("owners of the Tenant left behind: %v", got)
-	}
-	if _, found, _ := unstructured.NestedSlice(tenant.Object, "spec", "additionalRoleBindings"); found {
-		t.Error("RoleBindings left on the Tenant left behind")
+		t.Fatalf("PlatformWorkspace still there: %v", err)
 	}
 	ns := &corev1.Namespace{}
-	if err := testClient.Get(ctx, client.ObjectKey{Name: "acme-wind-frontend"}, ns); err != nil || ns.DeletionTimestamp == nil {
-		t.Errorf("the Namespace is not being deleted: %v", err)
+	if err := testClient.Get(ctx, client.ObjectKey{Name: "acme-wind-frontend"}, ns); err != nil || ns.DeletionTimestamp == nil || ns.Labels[v1.LabelCordoned] != "true" {
+		t.Errorf("Namespace state: err=%v deleting=%v labels=%v", err, ns.DeletionTimestamp != nil, ns.Labels)
 	}
-	var leftovers string
-	for len(leftovers) == 0 {
+	// Pod finalizer must NOT be stripped.
+	pod := &corev1.Pod{}
+	if err := testClient.Get(ctx, client.ObjectKey{Namespace: "acme-wind-frontend", Name: "stuck"}, pod); err != nil || !slices.Contains(pod.Finalizers, "test.tenantry.io/hold") {
+		t.Errorf("Pod finalizer was stripped: err=%v finalizers=%v", err, pod.Finalizers)
+	}
+	var gotForce, gotLeftovers string
+	for {
 		select {
 		case e := <-r.Recorder.(*events.FakeRecorder).Events:
 			if strings.Contains(e, "ForceDeleteLeftovers") {
-				leftovers = e
+				gotLeftovers = e
+			} else if strings.Contains(e, "ForceDelete") {
+				gotForce = e
 			}
 		default:
-			t.Fatal("no ForceDeleteLeftovers Event")
+			goto done
 		}
 	}
-	if !strings.Contains(leftovers, "acme-wind-frontend") || !strings.Contains(leftovers, "Tenant acme-wind") {
-		t.Errorf("Event %q does not name what is left", leftovers)
+done:
+	if gotForce == "" {
+		t.Error("no ForceDelete Event")
 	}
-
-	// A new Workspace of the same name waits for the old Tenant, slowly.
-	again := newWorkspace("acme-wind")
-	if err := testClient.Create(ctx, again); err != nil {
-		t.Fatal(err)
-	}
-	reconcileOnce(t, r, "acme-wind")
-	res := reconcileOnce(t, r, "acme-wind")
-	if c := condition(getWorkspace(t, "acme-wind"), v1.ConditionCapsuleTenantReady); c.Reason != subreconciler.ReasonTenantTerminating {
-		t.Errorf("CapsuleTenantReady %+v, want TenantTerminating", c)
-	}
-	if res.RequeueAfter != 30*time.Second {
-		t.Errorf("requeue %v, want 30s", res.RequeueAfter)
-	}
-	// Capsule finishes: the old Tenant goes, the new one is made.
-	tenant.SetFinalizers(nil)
-	if err := testClient.Update(ctx, tenant); err != nil {
-		t.Fatal(err)
-	}
-	reconcileOnce(t, r, "acme-wind")
-	if fresh := getTenant(t, "acme-wind"); fresh.GetDeletionTimestamp() != nil || len(fresh.GetOwnerReferences()) != 1 {
-		t.Errorf("new Tenant %v", fresh.GetOwnerReferences())
+	if !strings.Contains(gotLeftovers, "acme-wind-frontend") || !strings.Contains(gotLeftovers, "acme-wind-frontend/stuck") {
+		t.Errorf("ForceDeleteLeftovers Event %q does not name namespace and stuck pod", gotLeftovers)
 	}
 }
 
@@ -485,16 +376,20 @@ func TestPhase(t *testing.T) {
 		return metav1.Condition{Type: typ, Status: metav1.ConditionStatus(status), Reason: reason}
 	}
 	allTrue := []metav1.Condition{
-		cond(v1.ConditionComputeReady, "True", "Reconciled"), cond(v1.ConditionCapsuleTenantReady, "True", "Reconciled"), cond(v1.ConditionPolicyReady, "True", "Reconciled"),
+		cond(v1.ConditionComputeReady, "True", "Reconciled"),
+		cond(v1.ConditionNamespacesReady, "True", "Reconciled"),
+		cond(v1.ConditionPolicyReady, "True", "Reconciled"),
 		cond(v1.ConditionIdentityBindingsReady, "True", "Reconciled"),
 	}
 	progressing := []metav1.Condition{
-		cond(v1.ConditionCapsuleTenantReady, "False", subreconciler.ReasonProgressing), cond(v1.ConditionIdentityBindingsReady, "True", "Reconciled"),
+		cond(v1.ConditionNamespacesReady, "False", subreconciler.ReasonProgressing),
+		cond(v1.ConditionIdentityBindingsReady, "True", "Reconciled"),
 	}
 	broken := []metav1.Condition{
-		cond(v1.ConditionCapsuleTenantReady, "False", subreconciler.ReasonCapsuleNotReady), cond(v1.ConditionIdentityBindingsReady, "True", "Reconciled"),
+		cond(v1.ConditionNamespacesReady, "False", subreconciler.ReasonNamespaceFailed),
+		cond(v1.ConditionIdentityBindingsReady, "True", "Reconciled"),
 	}
-	rejected := []metav1.Condition{cond(v1.ConditionCapsuleTenantReady, "False", subreconciler.ReasonRejected)}
+	rejected := []metav1.Condition{cond(v1.ConditionNamespacesReady, "False", subreconciler.ReasonRejected)}
 	for _, c := range []struct {
 		before v1.WorkspacePhase
 		conds  []metav1.Condition
@@ -515,6 +410,15 @@ func TestPhase(t *testing.T) {
 		if got := phase(c.before, c.conds, baseConditions); got != c.want {
 			t.Errorf("phase(%q, %v) = %s, want %s", c.before, c.conds, got, c.want)
 		}
+	}
+	wsNoNet := newWorkspace("no-net")
+	if got := applicable(wsNoNet); !slices.Equal(got, baseConditions) {
+		t.Errorf("applicable(no network) = %v", got)
+	}
+	wsNet := newWorkspace("with-net")
+	wsNet.Spec.Network = &v1.Network{AllocationRef: "a", CIDR: "10.240.0.0/24"}
+	if got := applicable(wsNet); !slices.Contains(got, v1.ConditionNetworkReady) || len(got) != len(baseConditions)+1 {
+		t.Errorf("applicable(with network) = %v", got)
 	}
 }
 
@@ -547,69 +451,6 @@ func TestWorkspaceIdsImmutable(t *testing.T) {
 	}
 }
 
-// A Namespace without the copies of the LimitRange and the baseline
-// NetworkPolicies is not ready, even with the replication Ready: the
-// Workspace waits, looking again within 2 s, and is Ready once Capsule has
-// copied them (docs/report/namespace-latency.md).
-func TestWorkspaceWaitsForReplicas(t *testing.T) {
-	needEnv(t)
-	ctx := context.Background()
-	r := newWorkspaceReconciler()
-	if err := testClient.Create(ctx, newWorkspace("acme-rep")); err != nil {
-		t.Fatal(err)
-	}
-	reconcileOnce(t, r, "acme-rep")
-	capsuleReconciles(t, "acme-rep")
-	reconcileOnce(t, r, "acme-rep")
-	capsuleReplicates(t, "acme-rep")
-	reconcileOnce(t, r, "acme-rep")
-	if ws := getWorkspace(t, "acme-rep"); ws.Status.Phase != v1.PhaseReady {
-		t.Fatalf("phase %s before the new Namespace, conditions %+v", ws.Status.Phase, ws.Status.Conditions)
-	}
-
-	ws := getWorkspace(t, "acme-rep")
-	ws.Spec.Namespaces = []string{"frontend", "backend"}
-	if err := testClient.Update(ctx, ws); err != nil {
-		t.Fatal(err)
-	}
-	reconcileOnce(t, r, "acme-rep") // creates acme-rep-backend
-	res := reconcileOnce(t, r, "acme-rep")
-	ws = getWorkspace(t, "acme-rep")
-	c := condition(ws, v1.ConditionPolicyReady)
-	if c.Reason != subreconciler.ReasonProgressing || !strings.Contains(c.Message, "acme-rep-backend: LimitRange/"+render.LimitRangeName) {
-		t.Fatalf("a Namespace without its copies: %+v", c)
-	}
-	if strings.Contains(c.Message, "acme-rep-frontend") {
-		t.Errorf("the complete Namespace is named too: %s", c.Message)
-	}
-	if ws.Status.Phase == v1.PhaseReady {
-		t.Error("Ready while a Namespace has no copies")
-	}
-	if res.RequeueAfter <= 0 || res.RequeueAfter > 2*time.Second {
-		t.Errorf("waiting for the copies should look again within 2s: %+v", res)
-	}
-
-	capsuleReplicates(t, "acme-rep")
-	reconcileOnce(t, r, "acme-rep")
-	ws = getWorkspace(t, "acme-rep")
-	if c := condition(ws, v1.ConditionPolicyReady); c.Status != metav1.ConditionTrue || ws.Status.Phase != v1.PhaseReady {
-		t.Errorf("after the copies: %+v, phase %s", c, ws.Status.Phase)
-	}
-
-	// Cordoned: Capsule refuses the owners' writes, not its own copies, and
-	// the Namespaces are complete already; the check does not hold policy back.
-	ws.Spec.Cordoned = true
-	if err := testClient.Update(ctx, ws); err != nil {
-		t.Fatal(err)
-	}
-	reconcileOnce(t, r, "acme-rep")
-	capsuleReconciles(t, "acme-rep")
-	reconcileOnce(t, r, "acme-rep")
-	if c := condition(getWorkspace(t, "acme-rep"), v1.ConditionPolicyReady); c.Status != metav1.ConditionTrue {
-		t.Errorf("cordoned with every copy in place: %+v", c)
-	}
-}
-
 // countingClient counts the server-side applies that reach the API server.
 type countingClient struct {
 	client.Client
@@ -619,65 +460,6 @@ type countingClient struct {
 func (c *countingClient) Apply(ctx context.Context, obj runtime.ApplyConfiguration, opts ...client.ApplyOption) error {
 	c.applies++
 	return c.Client.Apply(ctx, obj, opts...)
-}
-
-// A pass that would apply what the last one did to objects nobody wrote
-// since sends nothing; a binding removed is still applied away, and an
-// operator that remembers nothing (restarted) applies everything again.
-// A race on the replication's generation 2 or later holds PolicyReady; past
-// 30 s the Workspace nudges it (Capsule's reconcile annotation) instead of
-// waiting for the 20 min resync, and the generation stays where it was.
-func TestWorkspaceNudgesRacedReplication(t *testing.T) {
-	needEnv(t)
-	ctx := context.Background()
-	r := newWorkspaceReconciler()
-	if err := testClient.Create(ctx, newWorkspace("acme-nudge")); err != nil {
-		t.Fatal(err)
-	}
-	reconcileOnce(t, r, "acme-nudge")
-	capsuleReconciles(t, "acme-nudge")
-	reconcileOnce(t, r, "acme-nudge")
-	get := func() *unstructured.Unstructured {
-		rep := &unstructured.Unstructured{}
-		rep.SetGroupVersionKind(render.ReplicationGVK)
-		if err := testClient.Get(ctx, client.ObjectKey{Name: "acme-nudge"}, rep); err != nil {
-			t.Fatal(err)
-		}
-		return rep
-	}
-	// Someone changes the spec; the operator puts it back: generation 3.
-	if err := testClient.Patch(ctx, get(), client.RawPatch(types.MergePatchType, []byte(`{"spec":{"resyncPeriod":"1m0s"}}`))); err != nil {
-		t.Fatal(err)
-	}
-	reconcileOnce(t, r, "acme-nudge")
-	rep := get()
-	gen := rep.GetGeneration()
-	if gen < 2 {
-		t.Fatalf("replication at generation %d, want 2 or later", gen)
-	}
-	// Capsule's reconcile of that spec lost a race a minute ago.
-	rep.Object["status"] = map[string]any{
-		"size":               int64(0),
-		"observedGeneration": gen,
-		"conditions": []any{map[string]any{
-			"type": "Ready", "status": "False", "reason": "Failed", "message": "applying of 1 resources failed",
-			"lastTransitionTime": time.Now().Add(-time.Minute).UTC().Format(time.RFC3339),
-		}},
-		"processedItems": []any{map[string]any{"kind": "LimitRange", "name": "tenantry-defaults", "status": map[string]any{
-			"type": "Ready", "status": "False", "message": `creating target: limitranges "tenantry-defaults" already exists`,
-		}}},
-	}
-	if err := testClient.Status().Update(ctx, rep); err != nil {
-		t.Fatalf("set GlobalTenantResource status: %v", err)
-	}
-	reconcileOnce(t, r, "acme-nudge")
-	rep = get()
-	if rep.GetAnnotations()["reconcile.projectcapsule.dev/requestedAt"] == "" || rep.GetGeneration() != gen {
-		t.Errorf("annotations %v at generation %d; want the reconcile annotation at generation %d", rep.GetAnnotations(), rep.GetGeneration(), gen)
-	}
-	if c := condition(getWorkspace(t, "acme-nudge"), v1.ConditionPolicyReady); c.Status != metav1.ConditionFalse || c.Reason != subreconciler.ReasonProgressing {
-		t.Errorf("PolicyReady %+v, want False Progressing", c)
-	}
 }
 
 func TestWorkspaceSkipsUnchangedApplies(t *testing.T) {
@@ -690,8 +472,6 @@ func TestWorkspaceSkipsUnchangedApplies(t *testing.T) {
 		t.Fatal(err)
 	}
 	reconcileOnce(t, r, "acme-noop")
-	capsuleReconciles(t, "acme-noop")
-	reconcileOnce(t, r, "acme-noop") // the Tenant's status changed: applied again
 
 	counting.applies = 0
 	reconcileOnce(t, r, "acme-noop")
@@ -705,8 +485,8 @@ func TestWorkspaceSkipsUnchangedApplies(t *testing.T) {
 		t.Fatal(err)
 	}
 	reconcileOnce(t, r, "acme-noop")
-	if b, found, _ := unstructured.NestedSlice(getTenant(t, "acme-noop").Object, "spec", "additionalRoleBindings"); found {
-		t.Errorf("the removed binding is still on the Tenant: %v", b)
+	if err := testClient.Get(ctx, client.ObjectKey{Namespace: "acme-noop-frontend", Name: render.RoleBindingDeveloper}, &rbacv1.RoleBinding{}); !apierrors.IsNotFound(err) {
+		t.Errorf("the removed developer binding is still present: %v", err)
 	}
 
 	subreconciler.ForgetApplied(ws.Spec.WorkspaceID)
@@ -715,33 +495,252 @@ func TestWorkspaceSkipsUnchangedApplies(t *testing.T) {
 	if counting.applies == 0 {
 		t.Error("nothing applied after the memory was dropped")
 	}
-	// The replication applied again, unchanged, stays at generation 1 with
-	// the resyncPeriod as rendered: a generation 2 would make PolicyReady wait
-	// for Capsule's status (replicationGate).
-	rep := &unstructured.Unstructured{}
-	rep.SetGroupVersionKind(render.ReplicationGVK)
-	if err := testClient.Get(ctx, client.ObjectKey{Name: "acme-noop"}, rep); err != nil {
+}
+
+func newUnitScheme(t *testing.T) *runtime.Scheme {
+	t.Helper()
+	s := runtime.NewScheme()
+	if err := clientgoscheme.AddToScheme(s); err != nil {
 		t.Fatal(err)
 	}
-	if got, _, _ := unstructured.NestedString(rep.Object, "spec", "resyncPeriod"); got != render.ReplicationResync.String() || rep.GetGeneration() != 1 {
-		t.Errorf("replication resyncPeriod %q, generation %d; want %q at generation 1", got, rep.GetGeneration(), render.ReplicationResync.String())
-	}
-	// A nudge (subreconciler: Replicas.nudge) is a merge patch of Capsule's
-	// reconcile annotation: the generation stays 1, and the next pass, which
-	// applies again because the resourceVersion moved, leaves the annotation.
-	const nudge = `{"metadata":{"annotations":{"reconcile.projectcapsule.dev/requestedAt":"2026-12-07T13:00:00Z"}}}`
-	if err := testClient.Patch(ctx, rep, client.RawPatch(types.MergePatchType, []byte(nudge))); err != nil {
+	if err := v1.AddToScheme(s); err != nil {
 		t.Fatal(err)
 	}
-	counting.applies = 0
-	reconcileOnce(t, r, "acme-noop")
-	if counting.applies == 0 {
-		t.Error("nothing applied after the nudge moved the resourceVersion")
+	return s
+}
+
+// End-to-end native reconcile unit test (runs without envtest).
+func TestNativeWorkspaceReconcileFake(t *testing.T) {
+	ctx := context.Background()
+	ws := newWorkspace("acme-unit")
+	ws.Spec.Network = &v1.Network{AllocationRef: "alloc-1", CIDR: "10.240.90.0/24"}
+	t.Cleanup(func() { subreconciler.ForgetApplied(ws.Spec.WorkspaceID) })
+
+	node := &corev1.Node{
+		ObjectMeta: metav1.ObjectMeta{Name: "wk-1", Labels: map[string]string{v1.LabelComputePool: testPool}},
+		Status:     corev1.NodeStatus{Conditions: []corev1.NodeCondition{{Type: corev1.NodeReady, Status: corev1.ConditionTrue}}},
 	}
-	if err := testClient.Get(ctx, client.ObjectKey{Name: "acme-noop"}, rep); err != nil {
+	kubectlNS := &corev1.Namespace{
+		ObjectMeta: metav1.ObjectMeta{Name: "acme-unit-kubectl", Labels: map[string]string{v1.LabelWorkspace: ws.Name}},
+	}
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "app-0", Namespace: "acme-unit-kubectl"},
+		Spec: corev1.PodSpec{Containers: []corev1.Container{{
+			Name: "app", Resources: corev1.ResourceRequirements{
+				Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("200m"), corev1.ResourceMemory: resource.MustParse("128Mi")},
+				Limits:   corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("500m"), corev1.ResourceMemory: resource.MustParse("256Mi")},
+			},
+		}}},
+		Status: corev1.PodStatus{Phase: corev1.PodRunning},
+	}
+	pvc := &corev1.PersistentVolumeClaim{
+		ObjectMeta: metav1.ObjectMeta{Name: "vol-0", Namespace: "acme-unit-kubectl"},
+		Spec: corev1.PersistentVolumeClaimSpec{Resources: corev1.VolumeResourceRequirements{
+			Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("4Gi")},
+		}},
+		Status: corev1.PersistentVolumeClaimStatus{Phase: corev1.ClaimBound},
+	}
+
+	c := fake.NewClientBuilder().
+		WithScheme(newUnitScheme(t)).
+		WithStatusSubresource(&v1.PlatformWorkspace{}).
+		WithTypeConverters(managedfields.NewDeducedTypeConverter()).
+		WithObjects(ws, node, kubectlNS, pod, pvc).
+		Build()
+
+	r := &PlatformWorkspaceReconciler{
+		Client:       c,
+		Recorder:     events.NewFakeRecorder(20),
+		BlockedAfter: 10 * time.Minute,
+		APIReader:    c,
+	}
+
+	res, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKey{Name: ws.Name}})
+	if err != nil {
+		t.Fatalf("Reconcile: %v", err)
+	}
+	if res.RequeueAfter != 0 {
+		t.Errorf("unexpected requeue: %+v", res)
+	}
+
+	got := &v1.PlatformWorkspace{}
+	if err := c.Get(ctx, client.ObjectKey{Name: ws.Name}, got); err != nil {
 		t.Fatal(err)
 	}
-	if got := rep.GetAnnotations()["reconcile.projectcapsule.dev/requestedAt"]; got != "2026-12-07T13:00:00Z" || rep.GetGeneration() != 1 {
-		t.Errorf("after a nudge and a pass: annotation %q, generation %d; want it kept at generation 1", got, rep.GetGeneration())
+	if got.Status.Phase != v1.PhaseReady || got.Status.CapsuleTenantRef != "" {
+		t.Fatalf("status = %+v", got.Status)
+	}
+	for _, typ := range applicable(got) {
+		if cond := condition(got, typ); cond.Status != metav1.ConditionTrue {
+			t.Errorf("%s = %+v", typ, cond)
+		}
+	}
+	if q := got.Status.Usage[subreconciler.ResourceRequestsCPU]; q.String() != "200m" {
+		t.Errorf("requests.cpu = %s, want 200m", q.String())
+	}
+	if q := got.Status.Usage[subreconciler.ResourceRequestsStorage]; q.String() != "4Gi" {
+		t.Errorf("requests.storage = %s, want 4Gi", q.String())
+	}
+	if q := got.Status.Usage[subreconciler.ResourcePods]; q.String() != "1" {
+		t.Errorf("pods = %s, want 1", q.String())
+	}
+	for _, nsName := range []string{"acme-unit-frontend", "acme-unit-kubectl"} {
+		if err := c.Get(ctx, client.ObjectKey{Namespace: nsName, Name: render.LimitRangeName}, &corev1.LimitRange{}); err != nil {
+			t.Errorf("LimitRange in %s: %v", nsName, err)
+		}
+		var nps networkingv1.NetworkPolicyList
+		if err := c.List(ctx, &nps, client.InNamespace(nsName)); err != nil || len(nps.Items) != 5 {
+			t.Errorf("NetworkPolicies in %s: err=%v count=%d", nsName, err, len(nps.Items))
+		}
+		for _, rbName := range []string{render.RoleBindingOwner, render.RoleBindingDeveloper} {
+			if err := c.Get(ctx, client.ObjectKey{Namespace: nsName, Name: rbName}, &rbacv1.RoleBinding{}); err != nil {
+				t.Errorf("RoleBinding %s in %s: %v", rbName, nsName, err)
+			}
+		}
+	}
+}
+
+// Native finalizer unit test (runs without envtest): revokes RBAC, cordons NS,
+// strips custom PVC finalizers while preserving pvc-protection and Pod
+// finalizers, reports BlockedByFinalizer, and handles force-delete events.
+func TestNativeWorkspaceFinalizerFake(t *testing.T) {
+	ctx := context.Background()
+	now := metav1.NewTime(time.Now().Add(-15 * time.Minute))
+	ws := newWorkspace("acme-fin")
+	ws.Finalizers = []string{v1.WorkspaceFinalizer}
+	ws.DeletionTimestamp = &now
+	ws.Spec.Compute = v1.Compute{Mode: v1.ComputeDedicated, NodeName: "ded-1"}
+	t.Cleanup(func() { subreconciler.ForgetApplied(ws.Spec.WorkspaceID) })
+
+	node := &corev1.Node{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: "ded-1",
+			Labels: map[string]string{
+				v1.LabelDedicatedOrg:        ws.Spec.OrganizationID,
+				render.MembershipLabel(ws):  "true",
+				"workspaces.tenantry.io/ot": "true",
+			},
+		},
+	}
+	ns := &corev1.Namespace{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:       "acme-fin-frontend",
+			Labels:     map[string]string{v1.LabelWorkspace: ws.Name},
+			Finalizers: []string{"kubernetes"},
+		},
+	}
+	rbOwner := &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Name: render.RoleBindingOwner, Namespace: ns.Name}}
+	rbDev := &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Name: render.RoleBindingDeveloper, Namespace: ns.Name}}
+	pvc := &corev1.PersistentVolumeClaim{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: "pvc-1", Namespace: ns.Name,
+			Finalizers: []string{"custom.io/hold", pvcProtectionFinalizer},
+		},
+	}
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: "stuck-pod", Namespace: ns.Name,
+			Finalizers: []string{"custom.io/pod-hold"},
+		},
+	}
+
+	c := fake.NewClientBuilder().
+		WithScheme(newUnitScheme(t)).
+		WithStatusSubresource(&v1.PlatformWorkspace{}).
+		WithObjects(ws, node, ns, rbOwner, rbDev, pvc, pod).
+		Build()
+
+	rec := events.NewFakeRecorder(20)
+	r := &PlatformWorkspaceReconciler{
+		Client:       c,
+		Recorder:     rec,
+		BlockedAfter: 10 * time.Minute,
+		APIReader:    c,
+	}
+
+	// Pass 1: past BlockedAfter -> revokes RoleBindings, cordons NS, deletes NS,
+	// strips custom PVC finalizer, keeps pvc-protection and Pod finalizer, sets BlockedByFinalizer.
+	res, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKey{Name: ws.Name}})
+	if err != nil {
+		t.Fatalf("finalize pass 1: %v", err)
+	}
+	if res.RequeueAfter != 30*time.Second {
+		t.Errorf("BlockedAfter requeue = %v, want 30s", res.RequeueAfter)
+	}
+	for _, rbName := range []string{render.RoleBindingOwner, render.RoleBindingDeveloper} {
+		if err := c.Get(ctx, client.ObjectKey{Namespace: ns.Name, Name: rbName}, &rbacv1.RoleBinding{}); !apierrors.IsNotFound(err) {
+			t.Errorf("RoleBinding %s not deleted: %v", rbName, err)
+		}
+	}
+	gotNS := &corev1.Namespace{}
+	if err := c.Get(ctx, client.ObjectKey{Name: ns.Name}, gotNS); err != nil {
+		t.Fatal(err)
+	}
+	if gotNS.Labels[v1.LabelCordoned] != "true" || gotNS.DeletionTimestamp == nil {
+		t.Errorf("NS after finalize pass 1: labels=%v deleting=%v", gotNS.Labels, gotNS.DeletionTimestamp != nil)
+	}
+	gotPVC := &corev1.PersistentVolumeClaim{}
+	if err := c.Get(ctx, client.ObjectKey{Namespace: ns.Name, Name: pvc.Name}, gotPVC); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(gotPVC.Finalizers, []string{pvcProtectionFinalizer}) {
+		t.Errorf("PVC finalizers = %v, want [%s]", gotPVC.Finalizers, pvcProtectionFinalizer)
+	}
+	gotPod := &corev1.Pod{}
+	if err := c.Get(ctx, client.ObjectKey{Namespace: ns.Name, Name: pod.Name}, gotPod); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(gotPod.Finalizers, []string{"custom.io/pod-hold"}) {
+		t.Errorf("Pod finalizers touched: %v", gotPod.Finalizers)
+	}
+	gotWS := &v1.PlatformWorkspace{}
+	if err := c.Get(ctx, client.ObjectKey{Name: ws.Name}, gotWS); err != nil {
+		t.Fatal(err)
+	}
+	if cnd := condition(gotWS, v1.ConditionDeleting); cnd.Status != metav1.ConditionFalse || cnd.Reason != v1.ReasonBlockedByFinalizer {
+		t.Errorf("Deleting condition = %+v, want False/BlockedByFinalizer", cnd)
+	}
+
+	// Pass 2: set tenantry.io/force-delete=true -> removes Dedicated node label,
+	// emits ForceDelete & ForceDeleteLeftovers with stuck pod, removes finalizer.
+	gotWS.Annotations = map[string]string{v1.AnnotationForceDelete: "true"}
+	if err := c.Update(ctx, gotWS); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKey{Name: ws.Name}}); err != nil {
+		t.Fatalf("finalize force-delete: %v", err)
+	}
+	if err := c.Get(ctx, client.ObjectKey{Name: ws.Name}, &v1.PlatformWorkspace{}); !apierrors.IsNotFound(err) {
+		t.Errorf("PlatformWorkspace still exists after force-delete: %v", err)
+	}
+	gotNode := &corev1.Node{}
+	if err := c.Get(ctx, client.ObjectKey{Name: "ded-1"}, gotNode); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := gotNode.Labels[render.MembershipLabel(ws)]; ok {
+		t.Errorf("Dedicated membership label still on node: %v", gotNode.Labels)
+	}
+	if gotNode.Labels["workspaces.tenantry.io/ot"] != "true" || gotNode.Labels[v1.LabelDedicatedOrg] != ws.Spec.OrganizationID {
+		t.Errorf("unrelated node labels touched: %v", gotNode.Labels)
+	}
+	var forceEvt, leftoverEvt string
+	for {
+		select {
+		case e := <-rec.Events:
+			if strings.Contains(e, "ForceDeleteLeftovers") {
+				leftoverEvt = e
+			} else if strings.Contains(e, "ForceDelete") {
+				forceEvt = e
+			}
+		default:
+			goto checkEvents
+		}
+	}
+checkEvents:
+	if forceEvt == "" {
+		t.Error("missing ForceDelete event")
+	}
+	if !strings.Contains(leftoverEvt, "acme-fin-frontend/stuck-pod") {
+		t.Errorf("ForceDeleteLeftovers event = %q, want stuck-pod", leftoverEvt)
 	}
 }

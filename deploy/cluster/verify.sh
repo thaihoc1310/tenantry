@@ -235,12 +235,6 @@ check "PodTolerationRestriction refuses a toleration its namespace does not allo
 check "PodTolerationRestriction accepts a toleration its namespace allows" \
   kubectl apply --dry-run=server -l probe=own-toleration -f "${CLUSTER_DIR}/manifests/verify-placement.yaml"
 
-capsule_users() {
-  local got
-  got="$(kubectl get capsuleconfiguration default -o jsonpath='{range .spec.users[*]}{.kind}:{.name}{" "}{end}')" || return 1
-  [[ "${got}" == "Group:oidc:tenantry:tenant-users Group:system:serviceaccounts:tenantry-operator " ]] ||
-    { echo "users are '${got}'"; return 1; }
-}
 no_rights() { # subject: must not read Pods or Secrets anywhere
   if kubectl auth can-i list secrets --all-namespaces --as="$1" >/dev/null 2>&1 ||
     kubectl auth can-i list pods --all-namespaces --as="$1" >/dev/null 2>&1; then
@@ -248,10 +242,30 @@ no_rights() { # subject: must not read Pods or Secrets anywhere
   fi
 }
 
-check "Capsule is ready" field_is deployment/capsule-controller-manager '{.status.availableReplicas}' 1 capsule-system
-check "Capsule's users are oidc:tenantry:tenant-users and the operator's ServiceAccounts" capsule_users
-check "Capsule Proxy is ready" field_is deployment/capsule-proxy '{.status.availableReplicas}' 1 capsule-system
-check "https://${KUBE_HOST} (Capsule Proxy) accepts the token as oidc:<sub>" \
+ready_endpoints() { # Service in tenantry-operator
+  local addresses
+  addresses="$(kubectl -n tenantry-operator get endpointslices -l "kubernetes.io/service-name=$1" \
+    -o jsonpath='{.items[*].endpoints[?(@.conditions.ready==true)].addresses[*]}')" || return 1
+  [[ -n "${addresses}" ]] || { echo "$1 has no ready endpoints"; return 1; }
+}
+
+webhook_endpoints() {
+  local kind refs services service
+  for kind in mutatingwebhookconfigurations validatingwebhookconfigurations; do
+    refs="$(kubectl get "${kind}" -o jsonpath='{range .items[*].webhooks[*]}{.clientConfig.service.namespace}{" "}{.clientConfig.service.name}{"\n"}{end}')" || return 1
+    services="$(awk '$1 == "tenantry-operator" { print $2 }' <<<"${refs}" | sort -u)"
+    [[ -n "${services}" ]] || { echo "${kind} has no Service in tenantry-operator"; return 1; }
+    while read -r service; do
+      ready_endpoints "${service}" || return 1
+    done <<<"${services}"
+  done
+}
+
+check "tenantry-proxy is ready" field_is deployment/tenantry-proxy '{.status.availableReplicas}' 1 tenantry-operator
+check "tenantry-proxy Service has ready endpoints" ready_endpoints tenantry-proxy
+check "tenantry-proxy serves /healthz through the ingress" status_is "https://${KUBE_HOST}/healthz" 200
+check "tenantry-proxy serves /readyz through the ingress" status_is "https://${KUBE_HOST}/readyz" 200
+check "https://${KUBE_HOST} (tenantry-proxy) accepts the token as oidc:<sub>" \
   accepts_keycloak_token "https://${KUBE_HOST}" "${le_roots}"
 check "Headlamp is ready" field_is deployment/headlamp '{.status.availableReplicas}' 1 headlamp-system
 check "https://${CONSOLE_HOST} (Headlamp) answers with a valid certificate" https_ok "https://${CONSOLE_HOST}/" "Headlamp"
@@ -271,8 +285,8 @@ can_i() {
   got="$(kubectl auth can-i $1 "$2" "$3" -n cluster-verify 2>/dev/null)"
   [[ "${got}" == "$4" ]] || { echo "can-i $2 $3 ($1): got ${got}, want $4"; return 1; }
 }
-# The Developer and Viewer roles, bound in cluster-verify the way Capsule binds
-# them in a Tenant's Namespaces (architecture/06 §8; envtest checks more).
+# The Developer and Viewer roles, bound in cluster-verify as they are in a
+# Workspace's Namespaces (architecture/06 §8; envtest checks more).
 tenant_roles() {
   local dev="--as=oidc:verify-dev --as-group=oidc:verify:dev" view="--as=oidc:verify-view --as-group=oidc:verify:view"
   kubectl -n cluster-verify create rolebinding verify-developer --clusterrole=tenantry:tenant-developer \
@@ -314,7 +328,7 @@ no list nodes
 no patch nodes
 no create namespaces
 no create pods
-no create tenants.capsule.clastix.io
+no create validatingadmissionpolicies.admissionregistration.k8s.io
 no create ippools.crd.projectcalico.org
 no create rolebindings.rbac.authorization.k8s.io
 no create clusterrolebindings.rbac.authorization.k8s.io
@@ -366,34 +380,66 @@ service_path() {
   rm -f "${manifest}"
   return "${ok}"
 }
-# Capsule Proxy reads API discovery once at start and exits if an
-# APIService is down (values/capsule-proxy.yaml).
 apiservices_available() {
   local down
   down="$(kubectl get apiservices -o jsonpath='{range .items[*]}{.metadata.name}={.status.conditions[?(@.type=="Available")].status}{"\n"}{end}' | grep -v '=True$')"
   [[ -z "${down}" ]] || { echo "not Available: ${down}"; return 1; }
 }
-# through_proxy TOKEN PATH: the HTTP status and body of a GET through Capsule Proxy.
+# through_proxy TOKEN PATH: the body and HTTP status of a GET through tenantry-proxy.
 through_proxy() {
   curl -sS --max-time 10 "${ca_args[@]}" -H "Authorization: Bearer $1" -w '\n%{http_code}' "https://${KUBE_HOST}$2"
 }
-# proxy_view: the operator's probe, a member of a Workspace's Tenant through
-# its ProxySetting, sees that Workspace's Namespace through Capsule Proxy
-# and no Node: an empty list, and 403 for a Node, its subresources, the
-# watch and its metrics (architecture/05 §8).
+proxy_namespaces() {
+  through_proxy "$1" /api/v1/namespaces | python3 -c 'import json, sys
+body, code = sys.stdin.read().rsplit("\n", 1)
+names = sorted(i["metadata"]["name"] for i in json.loads(body)["items"])
+print(code, *names, sep="\n")'
+}
+wait_for_workspace_ready() {
+  local resource="$1" deadline=$((SECONDS + 120)) snapshot phase observed generation
+  while (( SECONDS < deadline )); do
+    if snapshot="$(kubectl get "${resource}" --request-timeout=5s -o jsonpath='{.status.phase}{"|"}{.status.observedGeneration}{"|"}{.metadata.generation}' 2>&1)"; then
+      IFS='|' read -r phase observed generation <<<"${snapshot}"
+      if [[ "${phase}" == Ready && -n "${observed}" && "${observed}" == "${generation}" ]]; then
+        return 0
+      fi
+    fi
+    sleep 2
+  done
+  echo "${resource} did not reach Ready at its current generation within 2m (phase|observedGeneration|generation): ${snapshot}"
+  return 1
+}
+# The operator's probe can see the Namespaces of every Workspace through
+# tenantry-proxy. Node listing must be empty or forbidden, with HTTP 403 on
+# individual Nodes, their subresources, the watch and metrics.
 proxy_view() {
-  local ws=cluster-verify-proxy token out ok=0 node
+  local ws=cluster-verify-proxy token guest_token out ok=0 node path workspaces expected
   read -r node _ <<<"${SHARED_NODES}"
   kubectl apply -f "${CLUSTER_DIR}/manifests/verify-proxy.yaml" >/dev/null || return 1
-  if ! kubectl wait "platformworkspace/${ws}" --for=condition=ProxyAccessReady --timeout=2m >/dev/null; then
-    echo "ProxyAccessReady: $(kubectl get platformworkspace "${ws}" -o jsonpath='{.status.conditions[?(@.type=="ProxyAccessReady")].message}')"; ok=1
+  wait_for_workspace_ready "platformworkspace/${ws}" || ok=1
+  if [[ "${ok}" == 0 ]]; then
+    token="$(kubectl -n tenantry-operator create token tenantry-proxy-probe --duration=10m)" &&
+      workspaces="$(kubectl get platformworkspaces -o jsonpath='{range .items[*]}{.metadata.name}{","}{end}')" &&
+      expected="$(kubectl get namespaces -l "tenantry.io/workspace in (${workspaces%,})" \
+        -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' | LC_ALL=C sort)" || ok=1
   fi
   if [[ "${ok}" == 0 ]]; then
-    token="$(kubectl -n tenantry-operator create token tenantry-proxy-probe --duration=10m)" || ok=1
-    out="$(through_proxy "${token}" /api/v1/namespaces | python3 -c 'import json, sys; *b, code = sys.stdin.read().split("\n"); print(code, sorted(i["metadata"]["name"] for i in json.loads("\n".join(b))["items"]))')"
-    [[ "${out}" == "200 ['${ws}-web']" ]] || { echo "Namespaces through the proxy: ${out}"; ok=1; }
-    out="$(through_proxy "${token}" /api/v1/nodes | python3 -c 'import json, sys; *b, code = sys.stdin.read().split("\n"); d = json.loads("\n".join(b)); print(code, len(d.get("items") or []))')"
-    [[ "${out}" == "200 0" || "${out}" == 403* ]] || { echo "Node list through the proxy: ${out}"; ok=1; }
+    out="$(proxy_namespaces "${token}")" || ok=1
+    if ! grep -Fxq "${ws}-web" <<<"${expected}" || [[ "${out}" != "200"$'\n'"${expected}" ]]; then
+      echo "Namespaces through the proxy: ${out}; expected: ${expected}"; ok=1
+    fi
+    out="$(through_proxy "${token}" /api/v1/namespaces/cluster-verify | tail -1)"
+    [[ "${out}" == 403 ]] || { echo "cluster-verify Namespace through the proxy: ${out}, want 403"; ok=1; }
+    if guest_token="$(kubectl -n cluster-verify create token default --duration=10m)"; then
+      out="$(proxy_namespaces "${guest_token}")" || ok=1
+      [[ "${out}" == 200 ]] || { echo "Namespaces through the proxy without Workspace membership: ${out}, want an empty list"; ok=1; }
+      out="$(through_proxy "${guest_token}" "/api/v1/namespaces/${ws}-web" | tail -1)"
+      [[ "${out}" == 403 ]] || { echo "${ws}-web through the proxy without Workspace membership: ${out}, want 403"; ok=1; }
+    else
+      ok=1
+    fi
+    out="$(through_proxy "${token}" /api/v1/nodes | python3 -c 'import json, sys; body, code = sys.stdin.read().rsplit("\n", 1); print(code if code != "200" else code + " " + str(len(json.loads(body)["items"])))')"
+    [[ "${out}" == "200 0" || "${out}" == 403 ]] || { echo "Node list through the proxy: ${out}"; ok=1; }
     for path in "/api/v1/nodes/${node}" "/api/v1/nodes/${node}/status" "/api/v1/nodes/${node}/proxy/healthz" \
       "/api/v1/watch/nodes" "/apis/metrics.k8s.io/v1beta1/nodes/${node}"; do
       out="$(through_proxy "${token}" "${path}" | tail -1)"
@@ -404,6 +450,7 @@ proxy_view() {
   return "${ok}"
 }
 check "the Workspace Operator is ready" field_is deployment/tenantry-operator '{.status.availableReplicas}' 1 tenantry-operator
+check "the registered admission webhook Services have ready endpoints" webhook_endpoints
 check "PlatformNodeInventory reports every node" inventory_complete
 check "Developer and Viewer have the rights of architecture/06 §8, no more" tenant_roles
 check "the operator may not touch certificates or Secrets" \
@@ -412,6 +459,6 @@ check "the provisioning worker may write tenantry.io CRs and nothing else" worke
 check "kube-proxy detects local Pods by interface, not by clusterCIDR" kube_proxy_by_interface
 check "a Pod outside clusterCIDR calls a Service on another node without SNAT" service_path
 check "every APIService is Available" apiservices_available
-check "through Capsule Proxy a Workspace member sees its Namespaces and no Node" proxy_view
+check "through tenantry-proxy the probe sees Workspace Namespaces and no Node" proxy_view
 
 exit "${failed}"

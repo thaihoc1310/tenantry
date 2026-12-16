@@ -19,7 +19,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	v1 "github.com/thaihoc1310/tenantry/operator/api/v1alpha1"
-	"github.com/thaihoc1310/tenantry/operator/internal/render"
 )
 
 // nodeGrantFinalizer takes the Organization's label and taint off the node
@@ -155,7 +154,7 @@ func (r *PlatformNodeGrantReconciler) tenantPods(ctx context.Context, node strin
 		return nil, err
 	}
 	var tenantNamespaces corev1.NamespaceList
-	if err := r.List(ctx, &tenantNamespaces, client.HasLabels{render.LabelCapsuleTenant}); err != nil {
+	if err := r.List(ctx, &tenantNamespaces, client.HasLabels{v1.LabelWorkspace}); err != nil {
 		return nil, err
 	}
 	isTenant := map[string]bool{}

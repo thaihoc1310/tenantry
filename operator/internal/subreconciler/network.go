@@ -17,9 +17,9 @@ import (
 
 // Network applies the Workspace's Calico IPPool and reports NetworkReady
 // (sub-reconciler network, IMPLEMENTATION-PLAN §4.1). The Namespace
-// annotation that picks the pool is part of the Tenant, the baseline
-// NetworkPolicies part of the replication. A Workspace without a network
-// (made before M9) has no pool and no NetworkReady: applicable is false.
+// annotation that picks the pool is applied by the namespaces step, and the
+// baseline NetworkPolicies are applied by the policy step. A Workspace without
+// a network (made before M9) has no pool and no NetworkReady: applicable is false.
 func Network(ctx context.Context, c client.Client, scheme *runtime.Scheme, ws *v1.PlatformWorkspace) (res Result, applicable bool) {
 	const t = v1.ConditionNetworkReady
 	if ws.Spec.Network == nil {

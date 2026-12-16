@@ -38,8 +38,8 @@ func checkAccessPolicies(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, ns := range []*corev1.Namespace{
-		{ObjectMeta: metav1.ObjectMeta{Name: "acme-acc-web", Labels: map[string]string{render.LabelCapsuleTenant: "acme-acc", v1.LabelOrg: "01jabc"}}},
-		{ObjectMeta: metav1.ObjectMeta{Name: "acme-acc-nolabel", Labels: map[string]string{render.LabelCapsuleTenant: "acme-acc"}}},
+		{ObjectMeta: metav1.ObjectMeta{Name: "acme-acc-web", Labels: map[string]string{v1.LabelWorkspace: "acme-acc", v1.LabelOrg: "01jabc"}}},
+		{ObjectMeta: metav1.ObjectMeta{Name: "acme-acc-nolabel", Labels: map[string]string{v1.LabelWorkspace: "acme-acc"}}},
 		{ObjectMeta: metav1.ObjectMeta{Name: "acc-system"}},
 	} {
 		if err := testClient.Create(ctx, ns); err != nil {
@@ -95,6 +95,6 @@ func checkAccessPolicies(t *testing.T) {
 	expectRefused(t, "a Namespace without its Organization label refuses every binding", func() error {
 		return tenant.Create(ctx, binding("acme-acc-nolabel", "x", group("oidc:org_01jabc:group_dev")))
 	})
-	expectAllowed(t, "Capsule (not a tenant caller) binds anyone",
-		as(t, "system:serviceaccount:capsule-system:capsule").Create(ctx, binding("acme-acc-web", "capsule", group("oidc:tenantry:tenant-users"))))
+	expectAllowed(t, "the operator (not a tenant caller) binds anyone",
+		operator.Create(ctx, binding("acme-acc-web", "operator-rb", group("oidc:tenantry:tenant-users"))))
 }

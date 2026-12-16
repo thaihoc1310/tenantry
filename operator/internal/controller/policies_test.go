@@ -163,7 +163,7 @@ func TestChartPolicies(t *testing.T) {
 
 	// spec.nodeName in a tenant Namespace.
 	if err := testClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{
-		Name: "acme-vap-web", Labels: map[string]string{render.LabelCapsuleTenant: "acme-vap"},
+		Name: "acme-vap-web", Labels: map[string]string{v1.LabelWorkspace: "acme-vap"},
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +219,7 @@ func TestChartPolicies(t *testing.T) {
 	// baseline NetworkPolicies are there; acme-vap-web above, without the
 	// network label, runs them with none (the Pods admitted there).
 	if err := testClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{
-		Name: "acme-vap-net", Labels: map[string]string{render.LabelCapsuleTenant: "acme-vap", render.LabelNetwork: "true"},
+		Name: "acme-vap-net", Labels: map[string]string{v1.LabelWorkspace: "acme-vap", render.LabelNetwork: "true"},
 		Annotations: map[string]string{render.AnnotationIPv4Pools: `["acme-vap"]`},
 	}}); err != nil {
 		t.Fatal(err)

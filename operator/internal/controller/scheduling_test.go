@@ -6,6 +6,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -65,10 +66,6 @@ func TestWorkspaceScheduling(t *testing.T) {
 	if err := testClient.Create(ctx, ws); err != nil {
 		t.Fatal(err)
 	}
-	reconcileOnce(t, r, "acme-sched")
-	capsuleReconciles(t, "acme-sched")
-	reconcileOnce(t, r, "acme-sched")
-	capsuleReplicates(t, "acme-sched")
 	reconcileOnce(t, r, "acme-sched")
 	ws = getWorkspace(t, "acme-sched")
 	if ws.Status.Phase != v1.PhaseReady || ws.Status.Scheduling != nil {
@@ -147,10 +144,13 @@ func TestWorkspaceScheduling(t *testing.T) {
 	}
 }
 
-// Only events that can change status.scheduling wake the Workspace.
-func TestSchedulingChanged(t *testing.T) {
+// Only events that can change status.usage or status.scheduling wake the Workspace.
+func TestPodChanged(t *testing.T) {
 	pending := func(c *corev1.PodCondition) *corev1.Pod {
-		p := &corev1.Pod{Status: corev1.PodStatus{Phase: corev1.PodPending}}
+		p := &corev1.Pod{
+			Spec:   corev1.PodSpec{Containers: []corev1.Container{{Name: "app", Resources: corev1.ResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("100m")}}}}},
+			Status: corev1.PodStatus{Phase: corev1.PodPending},
+		}
 		if c != nil {
 			p.Status.Conditions = []corev1.PodCondition{*c}
 		}
@@ -162,6 +162,10 @@ func TestSchedulingChanged(t *testing.T) {
 	placed := pending(&corev1.PodCondition{Type: corev1.PodScheduled, Status: corev1.ConditionTrue})
 	running := placed.DeepCopy()
 	running.Status.Phase = corev1.PodRunning
+	resized := running.DeepCopy()
+	resized.Spec.Containers[0].Resources.Requests[corev1.ResourceCPU] = resource.MustParse("200m")
+	succeeded := running.DeepCopy()
+	succeeded.Status.Phase = corev1.PodSucceeded
 	deleting := stuck.DeepCopy()
 	deleting.DeletionTimestamp = &metav1.Time{Time: time.Now()}
 
@@ -169,16 +173,19 @@ func TestSchedulingChanged(t *testing.T) {
 		name      string
 		got, want bool
 	}{
-		{"a new Pod not yet looked at", schedulingChanged.Create(event.CreateEvent{Object: fresh}), false},
-		{"a new unschedulable Pod (cache start)", schedulingChanged.Create(event.CreateEvent{Object: stuck}), true},
-		{"becomes unschedulable", schedulingChanged.Update(event.UpdateEvent{ObjectOld: fresh, ObjectNew: stuck}), true},
-		{"its message changes", schedulingChanged.Update(event.UpdateEvent{ObjectOld: stuck, ObjectNew: stuckOther}), true},
-		{"unchanged", schedulingChanged.Update(event.UpdateEvent{ObjectOld: stuck, ObjectNew: stuck.DeepCopy()}), false},
-		{"placed", schedulingChanged.Update(event.UpdateEvent{ObjectOld: stuck, ObjectNew: placed}), true},
-		{"placed Pod starts", schedulingChanged.Update(event.UpdateEvent{ObjectOld: placed, ObjectNew: running}), false},
-		{"being deleted", schedulingChanged.Update(event.UpdateEvent{ObjectOld: stuck, ObjectNew: deleting}), true},
-		{"an unschedulable Pod goes", schedulingChanged.Delete(event.DeleteEvent{Object: stuck}), true},
-		{"a placed Pod leaves Pending", schedulingChanged.Delete(event.DeleteEvent{Object: placed}), false},
+		{"a new active Pod changes usage", podChanged.Create(event.CreateEvent{Object: fresh}), true},
+		{"a new Succeeded Pod does not", podChanged.Create(event.CreateEvent{Object: succeeded}), false},
+		{"a new unschedulable Pod", podChanged.Create(event.CreateEvent{Object: stuck}), true},
+		{"becomes unschedulable", podChanged.Update(event.UpdateEvent{ObjectOld: fresh, ObjectNew: stuck}), true},
+		{"its message changes", podChanged.Update(event.UpdateEvent{ObjectOld: stuck, ObjectNew: stuckOther}), true},
+		{"unchanged", podChanged.Update(event.UpdateEvent{ObjectOld: stuck, ObjectNew: stuck.DeepCopy()}), false},
+		{"placed", podChanged.Update(event.UpdateEvent{ObjectOld: stuck, ObjectNew: placed}), true},
+		{"placed Pod starts (usage & scheduling unchanged)", podChanged.Update(event.UpdateEvent{ObjectOld: placed, ObjectNew: running}), false},
+		{"in-place resize changes usage", podChanged.Update(event.UpdateEvent{ObjectOld: running, ObjectNew: resized}), true},
+		{"transitions to Succeeded", podChanged.Update(event.UpdateEvent{ObjectOld: running, ObjectNew: succeeded}), true},
+		{"being deleted", podChanged.Update(event.UpdateEvent{ObjectOld: stuck, ObjectNew: deleting}), true},
+		{"an active Pod goes", podChanged.Delete(event.DeleteEvent{Object: running}), true},
+		{"a terminal Pod goes", podChanged.Delete(event.DeleteEvent{Object: succeeded}), false},
 	} {
 		if tc.got != tc.want {
 			t.Errorf("%s: %v, want %v", tc.name, tc.got, tc.want)
@@ -186,13 +193,136 @@ func TestSchedulingChanged(t *testing.T) {
 	}
 }
 
-// The manager's cache holds Pending Pods only: a Running one is never in it,
-// and a Pod leaving Pending leaves it.
-func TestPendingPodsOnlyCache(t *testing.T) {
+func TestPVCChanged(t *testing.T) {
+	base := func(size string, phase corev1.PersistentVolumeClaimPhase) *corev1.PersistentVolumeClaim {
+		return &corev1.PersistentVolumeClaim{
+			Spec: corev1.PersistentVolumeClaimSpec{Resources: corev1.VolumeResourceRequirements{
+				Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse(size)},
+			}},
+			Status: corev1.PersistentVolumeClaimStatus{Phase: phase},
+		}
+	}
+	bound := base("10Gi", corev1.ClaimBound)
+	grown := base("20Gi", corev1.ClaimBound)
+	lost := base("10Gi", corev1.ClaimLost)
+	deleting := bound.DeepCopy()
+	deleting.DeletionTimestamp = &metav1.Time{Time: time.Now()}
+
+	for _, tc := range []struct {
+		name      string
+		got, want bool
+	}{
+		{"create active PVC", pvcChanged.Create(event.CreateEvent{Object: bound}), true},
+		{"create Lost PVC", pvcChanged.Create(event.CreateEvent{Object: lost}), false},
+		{"unchanged update", pvcChanged.Update(event.UpdateEvent{ObjectOld: bound, ObjectNew: bound.DeepCopy()}), false},
+		{"storage expanded", pvcChanged.Update(event.UpdateEvent{ObjectOld: bound, ObjectNew: grown}), true},
+		{"becomes Lost", pvcChanged.Update(event.UpdateEvent{ObjectOld: bound, ObjectNew: lost}), true},
+		{"deletionTimestamp set", pvcChanged.Update(event.UpdateEvent{ObjectOld: bound, ObjectNew: deleting}), true},
+		{"delete active PVC", pvcChanged.Delete(event.DeleteEvent{Object: bound}), true},
+		{"delete Lost PVC", pvcChanged.Delete(event.DeleteEvent{Object: lost}), false},
+	} {
+		if tc.got != tc.want {
+			t.Errorf("%s: %v, want %v", tc.name, tc.got, tc.want)
+		}
+	}
+}
+
+func TestActivePodsCacheOptionsTransform(t *testing.T) {
+	opts := ActivePodsCacheOptions()
+	if opts.Field == nil || opts.Field.String() != "status.phase!=Succeeded,status.phase!=Failed" {
+		t.Fatalf("Field selector = %v, want status.phase!=Succeeded,status.phase!=Failed", opts.Field)
+	}
+	if opts.Transform == nil {
+		t.Fatal("Transform is nil")
+	}
+
+	always := corev1.ContainerRestartPolicyAlways
+	full := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: "web-0", Namespace: "acme-app", Labels: map[string]string{"app": "web"},
+			Annotations:   map[string]string{corev1.LastAppliedConfigAnnotation: "{huge}", "keep": "yes"},
+			ManagedFields: []metav1.ManagedFieldsEntry{{Manager: "kubelet"}},
+		},
+		Spec: corev1.PodSpec{
+			NodeName: "worker-1",
+			Volumes:  []corev1.Volume{{Name: "big-vol"}},
+			Resources: &corev1.ResourceRequirements{
+				Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("600m")},
+				Limits:   corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1")},
+			},
+			Overhead: corev1.ResourceList{
+				corev1.ResourceCPU:    resource.MustParse("25m"),
+				corev1.ResourceMemory: resource.MustParse("32Mi"),
+			},
+			InitContainers: []corev1.Container{{
+				Name: "sidecar", Image: "proxy:1", Env: []corev1.EnvVar{{Name: "SECRET", Value: "big"}},
+				RestartPolicy: &always,
+				Resources: corev1.ResourceRequirements{
+					Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("100m")},
+				},
+			}},
+			Containers: []corev1.Container{{
+				Name: "app", Image: "nginx:1.27", Env: []corev1.EnvVar{{Name: "FOO", Value: "bar"}},
+				Resources: corev1.ResourceRequirements{
+					Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("250m"), corev1.ResourceMemory: resource.MustParse("128Mi")},
+					Limits:   corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("500m"), corev1.ResourceMemory: resource.MustParse("256Mi")},
+				},
+			}},
+		},
+		Status: corev1.PodStatus{
+			Phase: corev1.PodRunning,
+			PodIP: "10.240.0.5",
+			Conditions: []corev1.PodCondition{{
+				Type: corev1.PodScheduled, Status: corev1.ConditionTrue,
+			}},
+			ContainerStatuses: []corev1.ContainerStatus{{Name: "app", Ready: true}},
+		},
+	}
+
+	got, err := opts.Transform(full)
+	if err != nil {
+		t.Fatalf("Transform: %v", err)
+	}
+	p := got.(*corev1.Pod)
+	if p.Name != "web-0" || p.Namespace != "acme-app" || p.Labels["app"] != "web" || p.Annotations["keep"] != "yes" {
+		t.Errorf("metadata lost: %+v", p.ObjectMeta)
+	}
+	if len(p.ManagedFields) != 0 || p.Annotations[corev1.LastAppliedConfigAnnotation] != "" {
+		t.Errorf("heavy metadata not stripped: managedFields=%v annotations=%v", p.ManagedFields, p.Annotations)
+	}
+	if p.Spec.NodeName != "worker-1" || len(p.Spec.Volumes) != 0 {
+		t.Errorf("spec trim wrong: nodeName=%q volumes=%v", p.Spec.NodeName, p.Spec.Volumes)
+	}
+	if len(p.Spec.Containers) != 1 || p.Spec.Containers[0].Image != "" || len(p.Spec.Containers[0].Env) != 0 {
+		t.Errorf("container heavy fields not stripped: %+v", p.Spec.Containers)
+	}
+	if q := p.Spec.Containers[0].Resources.Requests[corev1.ResourceCPU]; q.String() != "250m" {
+		t.Errorf("container resources lost: %+v", p.Spec.Containers[0].Resources)
+	}
+	if len(p.Spec.InitContainers) != 1 || p.Spec.InitContainers[0].RestartPolicy == nil || *p.Spec.InitContainers[0].RestartPolicy != always {
+		t.Errorf("initContainer metadata/restartPolicy lost: %+v", p.Spec.InitContainers)
+	}
+	usage := podUsage(p)
+	for key, want := range map[string]string{
+		"requests.cpu": "625m", "limits.cpu": "1025m",
+		"requests.memory": "160Mi", "limits.memory": "288Mi",
+	} {
+		if got := usage[key]; got.Cmp(resource.MustParse(want)) != 0 {
+			t.Errorf("cached pod usage %s = %s, want %s", key, got.String(), want)
+		}
+	}
+	if p.Status.Phase != corev1.PodRunning || len(p.Status.Conditions) != 1 || p.Status.PodIP != "" || len(p.Status.ContainerStatuses) != 0 {
+		t.Errorf("status trim wrong: %+v", p.Status)
+	}
+}
+
+// The manager's cache holds active (non-Succeeded, non-Failed) Pods and drops
+// terminal Pods once they finish.
+func TestActivePodsCache(t *testing.T) {
 	needEnv(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	c, err := cache.New(testCfg, cache.Options{Scheme: testScheme, ByObject: map[client.Object]cache.ByObject{&corev1.Pod{}: PendingPodsOnly}})
+	c, err := cache.New(testCfg, cache.Options{Scheme: testScheme, ByObject: map[client.Object]cache.ByObject{&corev1.Pod{}: ActivePodsCacheOptions()}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,13 +330,14 @@ func TestPendingPodsOnlyCache(t *testing.T) {
 	if !c.WaitForCacheSync(ctx) {
 		t.Fatal("cache did not sync")
 	}
-	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "pending-cache"}}
+	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "active-cache"}}
 	if err := testClient.Create(ctx, ns); err != nil {
 		t.Fatal(err)
 	}
 	testPod(t, ns.Name, "waiting", corev1.PodPending, unschedulableSince(time.Now(), "no room"))
-	moving := testPod(t, ns.Name, "moving", corev1.PodPending, nil)
-	testPod(t, ns.Name, "running", corev1.PodRunning, nil)
+	running := testPod(t, ns.Name, "running", corev1.PodRunning, nil)
+	testPod(t, ns.Name, "done", corev1.PodSucceeded, nil)
+	testPod(t, ns.Name, "failed", corev1.PodFailed, nil)
 	cached := func() map[string]bool {
 		var pods corev1.PodList
 		if err := c.List(ctx, &pods, client.InNamespace(ns.Name)); err != nil {
@@ -232,14 +363,14 @@ func TestPendingPodsOnlyCache(t *testing.T) {
 			time.Sleep(100 * time.Millisecond)
 		}
 	}
-	waitUntil("Pending Pods in, Running out", func(m map[string]bool) bool {
-		return m["waiting"] && m["moving"] && !m["running"] && len(m) == 2
+	waitUntil("active Pods in, terminal Pods out", func(m map[string]bool) bool {
+		return m["waiting"] && m["running"] && !m["done"] && !m["failed"] && len(m) == 2
 	})
-	moving.Status.Phase = corev1.PodRunning
-	if err := testClient.Status().Update(ctx, moving); err != nil {
+	running.Status.Phase = corev1.PodSucceeded
+	if err := testClient.Status().Update(ctx, running); err != nil {
 		t.Fatal(err)
 	}
-	waitUntil("a Pod leaving Pending leaves the cache", func(m map[string]bool) bool {
-		return m["waiting"] && !m["moving"] && len(m) == 1
+	waitUntil("a Pod becoming Succeeded leaves the cache", func(m map[string]bool) bool {
+		return m["waiting"] && !m["running"] && len(m) == 1
 	})
 }

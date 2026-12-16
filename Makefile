@@ -180,19 +180,30 @@ operator-image: ## Build the operator image
 	docker build -f deploy/Dockerfile.operator -t tenantry/operator:dev $(OPERATOR)
 operator-chart-lint: ## Lint and render the operator chart, and check its RBAC and CRDs
 	helm lint $(OPERATOR_CHART)
-	@# No certificates: Routes use the wildcard certificate (architecture/06 §7).
+	@# Routes use the wildcard certificate (architecture/06 §7).
 	@helm template tenantry-operator $(OPERATOR_CHART) | python3 -c 'import sys, yaml; \
 		docs = [d for d in yaml.safe_load_all(sys.stdin) if d]; \
-		rules = [r for d in docs if d["kind"] == "ClusterRole" and d["metadata"]["name"] == "tenantry-operator" for r in d["rules"]]; \
+		roles = [d for d in docs if d["kind"] == "ClusterRole"]; \
+		operator, = (d for d in roles if d["metadata"]["name"] == "tenantry-operator"); \
+		proxy, = (d for d in roles if d["metadata"]["name"] == "tenantry-proxy"); \
 		crds = [d for d in docs if d["kind"] == "CustomResourceDefinition"]; \
-		assert rules, "no rules in the operator ClusterRole"; \
-		assert not any("certificates" in r["resources"] or "*" in r["resources"] or "*" in r["verbs"] for r in rules), "the operator may not touch certificates or use wildcards"; \
+		assert operator["rules"], "no rules in the operator ClusterRole"; \
+		assert not any("aggregationRule" in role for role in (operator, proxy)), "operator and proxy ClusterRoles may not aggregate rules"; \
+		forbidden = {"secrets", "certificates", "certificatesigningrequests", "signers"}; \
+		assert not any("*" in r["verbs"] or any("*" in res or res.split("/")[0] in forbidden for res in r.get("resources", [])) for r in operator["rules"]), "the operator may not touch Secrets or certificates or use wildcard verbs or resources"; \
+		read = {"get", "list", "watch"}; \
+		allowed = {("authentication.k8s.io", "tokenreviews"): {"create"}, ("", "users"): {"impersonate"}, ("", "groups"): {"impersonate"}, ("tenantry.io", "platformworkspaces"): read, ("", "namespaces"): read}; \
+		assert all(r.get("apiGroups") and r.get("resources") and r.get("verbs") and not r.get("nonResourceURLs") for r in proxy["rules"]), "proxy rules must apply only to API resources"; \
+		actual = {(group, res, verb) for r in proxy["rules"] for group in r["apiGroups"] for res in r["resources"] for verb in r["verbs"]}; \
+		expected = {(group, res, verb) for (group, res), verbs in allowed.items() for verb in verbs}; \
+		assert actual == expected, "proxy permissions mismatch: unexpected %s, missing %s" % (sorted(actual - expected), sorted(expected - actual)); \
 		assert len(crds) == 4 and all(c["metadata"]["annotations"].get("helm.sh/resource-policy") == "keep" for c in crds), "want 4 CRDs, each kept on uninstall"; \
 		assert all(c["spec"]["scope"] == "Cluster" for c in crds), "every tenantry.io CRD is cluster-scoped"; \
 		sas = sorted(d["metadata"]["name"] for d in docs if d["kind"] == "ServiceAccount"); \
-		assert sas == ["tenantry-operator", "tenantry-proxy-probe"], "the namespace holds the operator and the probe only, got %s" % sas; \
-		bound = [s for d in docs if d["kind"] in ("RoleBinding", "ClusterRoleBinding") for s in d.get("subjects", [])]; \
-		assert all(s["name"] == "tenantry-operator" for s in bound), "only the operator is bound to a role: the probe has no right"; \
+		assert sas == ["tenantry-operator", "tenantry-proxy", "tenantry-proxy-probe"], "want operator, proxy, and probe ServiceAccounts, got %s" % sas; \
+		bound = [(s["kind"], s["name"], d["roleRef"]["kind"], d["roleRef"]["name"]) for d in docs if d["kind"] in ("RoleBinding", "ClusterRoleBinding") for s in d.get("subjects", [])]; \
+		native_bindings = {("ServiceAccount", "tenantry-proxy", "ClusterRole", "tenantry-proxy"), ("Group", "oidc:tenantry:tenant-users", "ClusterRole", "tenantry:namespace-creator")}; \
+		assert all(b[:2] == ("ServiceAccount", "tenantry-operator") or b in native_bindings for b in bound), "unexpected role binding for a non-operator subject"; \
 		token = [d for d in docs if d["kind"] == "Role"]; \
 		assert [d["rules"] for d in token] == [[{"apiGroups": [""], "resources": ["serviceaccounts/token"], "resourceNames": ["tenantry-proxy-probe"], "verbs": ["create"]}]], "the only Role creates the probe token"'
 	@# GOMEMLIMIT: 90 % of the memory limit, refused unless whole Mi or Gi.
@@ -213,6 +224,6 @@ e2e-personas: ## Persona scenario of PRODUCT-PLAN §24.3 on the lab (KUBE_CONTEX
 KUBE_CONTEXT ?= hocbt@kubernetes
 run-operator: ## Run the operator locally against KUBE_CONTEXT, with your kubeconfig's rights (stop the in-cluster one first)
 	cd $(OPERATOR) && go run ./cmd/manager --context=$(KUBE_CONTEXT) \
-		--service-account=system:serviceaccount:tenantry-operator:tenantry-operator --zap-devel
-deploy-operator: ## Build and load the operator image, then install or upgrade its chart on the lab (values in deploy/cluster/values)
+		--service-account=system:serviceaccount:tenantry-operator:tenantry-operator --webhook-port=0 --zap-devel
+deploy-operator: ## Build and load the operator and proxy images, then install or upgrade the chart on the lab (values in deploy/cluster/values)
 	deploy/cluster/deploy-operator.sh

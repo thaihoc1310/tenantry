@@ -4,8 +4,8 @@
 // §24.4): one subtest per threat case of §20.3 that the cluster enforces,
 // run against a real cluster (make operator-isolation KUBE_CONTEXT=...).
 // It provisions two Workspaces of two Organizations through the operator,
-// acts as their tenants by impersonation (direct API) and as the proxyaccess
-// probe (Capsule Proxy), and deletes everything it made.
+// acts as their tenants by impersonation through the Kubernetes API, and
+// deletes everything it made.
 package isolation
 
 import (
@@ -178,6 +178,18 @@ func connects(t *testing.T, ns, name, target string) bool {
 	return phase == corev1.PodSucceeded
 }
 
+func checkWorkspaceLabel(t *testing.T, namespace, workspace string) {
+	t.Helper()
+	ns := &corev1.Namespace{}
+	if err := admin.Get(ctx, client.ObjectKey{Name: namespace}, ns); err != nil {
+		t.Errorf("get Namespace %s: %v", namespace, err)
+		return
+	}
+	if got := ns.Labels[v1.LabelWorkspace]; workspace == "" || got != workspace {
+		t.Errorf("Namespace %s label %s = %q, want Workspace name %q", namespace, v1.LabelWorkspace, got, workspace)
+	}
+}
+
 func TestIsolation(t *testing.T) {
 	a, b := workspace("optest-iso-a", "01isoa", "10.240.250.0/24"), workspace("optest-iso-b", "01isob", "10.240.251.0/24")
 	for _, ws := range []*v1.PlatformWorkspace{a, b} {
@@ -198,6 +210,9 @@ func TestIsolation(t *testing.T) {
 			err := admin.Get(ctx, client.ObjectKey{Name: ws.Name}, got)
 			return got.Status.Phase == v1.PhaseReady, err
 		})
+		for _, suffix := range ws.Spec.Namespaces {
+			checkWorkspaceLabel(t, ws.Name+"-"+suffix, ws.Name)
+		}
 	}
 	ownerA, ownerB := tenant(t, "01isoa"), tenant(t, "01isob")
 	aWeb, aAPI, bWeb := "optest-iso-a-web", "optest-iso-a-api", "optest-iso-b-web"
@@ -354,8 +369,8 @@ func TestIsolation(t *testing.T) {
 		third := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "optest-iso-a-third"}}
 		allowed(t, "third Namespace", ownerA.Create(ctx, third))
 		t.Cleanup(func() { _ = admin.Delete(ctx, third) })
-		time.Sleep(3 * time.Second) // Capsule counts Namespaces from the Tenant status
 		refused(t, "fourth Namespace", ownerA.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "optest-iso-a-fourth"}}))
+		checkWorkspaceLabel(t, third.Name, a.Name)
 		refused(t, "Namespace in B's name", ownerA.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "optest-iso-b-mine"}}))
 	})
 

@@ -1,0 +1,144 @@
+{{- if .Values.webhook.enabled }}
+{{- $operator := printf "system:serviceaccount:%s:tenantry-operator" .Release.Namespace }}
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: tenantry-operator-selfsigned
+  labels:
+    {{- include "tenantry.labels" . | nindent 4 }}
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: tenantry-operator-webhook-cert
+  labels:
+    {{- include "tenantry.labels" . | nindent 4 }}
+spec:
+  secretName: tenantry-operator-webhook-tls
+  dnsNames:
+    - tenantry-operator-webhook.{{ .Release.Namespace }}.svc
+    - tenantry-operator-webhook.{{ .Release.Namespace }}.svc.cluster.local
+  issuerRef:
+    name: tenantry-operator-selfsigned
+    kind: Issuer
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tenantry-operator-webhook
+  labels:
+    {{- include "tenantry.labels" . | nindent 4 }}
+spec:
+  selector:
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: operator
+  ports:
+    - name: webhook
+      port: 443
+      targetPort: {{ .Values.webhook.port }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingWebhookConfiguration
+metadata:
+  name: tenantry-operator-mutating
+  labels:
+    {{- include "tenantry.labels" . | nindent 4 }}
+  annotations:
+    cert-manager.io/inject-ca-from: {{ .Release.Namespace }}/tenantry-operator-webhook-cert
+webhooks:
+  - name: namespace-mutate.tenantry.io
+    admissionReviewVersions: ["v1"]
+    clientConfig:
+      service:
+        name: tenantry-operator-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /mutate-v1-namespace
+        port: 443
+    failurePolicy: Fail
+    sideEffects: None
+    timeoutSeconds: 10
+    rules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["namespaces"]
+        scope: Cluster
+    matchConditions:
+      - name: not-the-operator
+        expression: request.userInfo.username != {{ $operator | quote }}
+      - name: not-system-caller
+        expression: >-
+          (!request.userInfo.username.startsWith('system:') || request.userInfo.username.startsWith('system:serviceaccount:')) &&
+          !request.userInfo.username.startsWith('system:serviceaccount:kube-system:')
+      - name: not-cluster-admin
+        expression: "!request.userInfo.groups.exists(g, g in ['system:masters', 'kubeadm:cluster-admins'])"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: tenantry-operator-validating
+  labels:
+    {{- include "tenantry.labels" . | nindent 4 }}
+  annotations:
+    cert-manager.io/inject-ca-from: {{ .Release.Namespace }}/tenantry-operator-webhook-cert
+webhooks:
+  - name: namespace-validate.tenantry.io
+    admissionReviewVersions: ["v1"]
+    clientConfig:
+      service:
+        name: tenantry-operator-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /validate-v1-namespace
+        port: 443
+    failurePolicy: Fail
+    sideEffects: None
+    timeoutSeconds: 10
+    rules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "DELETE"]
+        resources: ["namespaces"]
+        scope: Cluster
+    matchConditions:
+      - name: not-the-operator
+        expression: request.userInfo.username != {{ $operator | quote }}
+      - name: not-system-caller
+        expression: >-
+          (!request.userInfo.username.startsWith('system:') || request.userInfo.username.startsWith('system:serviceaccount:')) &&
+          !request.userInfo.username.startsWith('system:serviceaccount:kube-system:')
+      - name: not-cluster-admin
+        expression: "!request.userInfo.groups.exists(g, g in ['system:masters', 'kubeadm:cluster-admins'])"
+  - name: quota-validate.tenantry.io
+    admissionReviewVersions: ["v1"]
+    clientConfig:
+      service:
+        name: tenantry-operator-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /validate-v1-quota
+        port: 443
+    failurePolicy: Fail
+    sideEffects: None
+    timeoutSeconds: 10
+    namespaceSelector:
+      matchExpressions:
+        - key: tenantry.io/workspace
+          operator: Exists
+    rules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["pods"]
+        scope: Namespaced
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["UPDATE"]
+        resources: ["pods/resize"]
+        scope: Namespaced
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["persistentvolumeclaims"]
+        scope: Namespaced
+{{- end }}

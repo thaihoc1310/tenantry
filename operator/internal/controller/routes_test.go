@@ -33,7 +33,7 @@ func TestWorkspaceRoutes(t *testing.T) {
 	ctx := context.Background()
 	r := newWorkspaceReconciler()
 	if err := testClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{
-		Name: "acme-other-web", Labels: map[string]string{render.LabelCapsuleTenant: "acme-other"},
+		Name: "acme-other-web", Labels: map[string]string{v1.LabelWorkspace: "acme-other"},
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -45,8 +45,6 @@ func TestWorkspaceRoutes(t *testing.T) {
 	if err := testClient.Create(ctx, ws); err != nil {
 		t.Fatal(err)
 	}
-	reconcileOnce(t, r, "acme-rt")
-	capsuleReconciles(t, "acme-rt")
 	reconcileOnce(t, r, "acme-rt")
 
 	if got := routeStatus(t, "acme-rt", "web"); got.Ready || !strings.Contains(got.Message, "Service web does not exist") {

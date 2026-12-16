@@ -2,14 +2,12 @@ package controller
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	v1 "github.com/thaihoc1310/tenantry/operator/api/v1alpha1"
@@ -66,7 +64,7 @@ func TestNodeGrant(t *testing.T) {
 	}
 	// A tenant Pod still running on ded-busy.
 	if err := testClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{
-		Name: "acme-old-web", Labels: map[string]string{render.LabelCapsuleTenant: "acme-old"},
+		Name: "acme-old-web", Labels: map[string]string{v1.LabelWorkspace: "acme-old"},
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +145,7 @@ func TestNodeGrant(t *testing.T) {
 	}
 }
 
-// A Dedicated Workspace: membership label on its granted node, the Tenant's
+// A Dedicated Workspace: membership label on its granted node, the Namespace's
 // node selector and toleration annotations, Guaranteed LimitRange; the
 // finalizer takes only its own label off.
 func TestWorkspaceDedicated(t *testing.T) {
@@ -158,13 +156,11 @@ func TestWorkspaceDedicated(t *testing.T) {
 	}
 	r := newWorkspaceReconciler()
 	ws := newWorkspace("acme-water2")
-	ws.Spec.Namespaces = nil
+	ws.Spec.Namespaces = []string{"app"}
 	ws.Spec.Compute = v1.Compute{Mode: v1.ComputeDedicated, DedicatedNodeGrantID: "nodegrant-1", NodeName: "ded-water"}
 	if err := testClient.Create(ctx, ws); err != nil {
 		t.Fatal(err)
 	}
-	reconcileOnce(t, r, "acme-water2")
-	capsuleReconciles(t, "acme-water2")
 	reconcileOnce(t, r, "acme-water2")
 	ws = getWorkspace(t, "acme-water2")
 	if c := condition(ws, v1.ConditionComputeReady); c.Status != metav1.ConditionTrue || ws.Status.Phase != v1.PhaseReady {
@@ -173,18 +169,22 @@ func TestWorkspaceDedicated(t *testing.T) {
 	if got := getNode(t, "ded-water").Labels["workspaces.tenantry.io/ws-acme-water2"]; got != "true" {
 		t.Errorf("membership label %q", got)
 	}
-	tenant := getTenant(t, "acme-water2")
-	if sel, _, _ := unstructured.NestedStringMap(tenant.Object, "spec", "nodeSelector"); sel["workspaces.tenantry.io/ws-acme-water2"] != "true" || len(sel) != 1 {
-		t.Errorf("Tenant nodeSelector %v", sel)
-	}
-	rep := &unstructured.Unstructured{}
-	rep.SetGroupVersionKind(render.ReplicationGVK)
-	if err := testClient.Get(ctx, client.ObjectKey{Name: "acme-water2"}, rep); err != nil {
+	ns := &corev1.Namespace{}
+	if err := testClient.Get(ctx, client.ObjectKey{Name: "acme-water2-app"}, ns); err != nil {
 		t.Fatal(err)
 	}
-	items, _, _ := unstructured.NestedSlice(rep.Object, "spec", "resources")
-	if !strings.Contains(fmt.Sprint(items), "maxLimitRequestRatio") {
-		t.Errorf("Dedicated LimitRange lacks maxLimitRequestRatio: %v", items)
+	if got := ns.Annotations[render.AnnotationNodeSelector]; got != "workspaces.tenantry.io/ws-acme-water2=true" {
+		t.Errorf("Namespace node-selector %q", got)
+	}
+	lr := &corev1.LimitRange{}
+	if err := testClient.Get(ctx, client.ObjectKey{Namespace: "acme-water2-app", Name: render.LimitRangeName}, lr); err != nil {
+		t.Fatal(err)
+	}
+	if len(lr.Spec.Limits) != 1 {
+		t.Fatalf("Dedicated LimitRange limits: %+v", lr.Spec.Limits)
+	}
+	if ratio := lr.Spec.Limits[0].MaxLimitRequestRatio[corev1.ResourceCPU]; ratio.String() != "1" {
+		t.Errorf("Dedicated LimitRange lacks maxLimitRequestRatio=1: %+v", lr.Spec.Limits)
 	}
 
 	// The node loses its grant: ComputeReady fails, the Workspace degrades.
@@ -204,15 +204,13 @@ func TestWorkspaceDedicated(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Delete: step 6 takes this Workspace's label off, the rest stays.
+	// Delete: Namespace goes, then membership label goes, other labels stay.
 	if err := testClient.Delete(ctx, getWorkspace(t, "acme-water2")); err != nil {
 		t.Fatal(err)
 	}
-	reconcileOnce(t, r, "acme-water2") // 1. rights
-	capsuleReconciles(t, "acme-water2")
-	reconcileOnce(t, r, "acme-water2") // 3. no Namespace; 4. replication
-	reconcileOnce(t, r, "acme-water2") // 4. Tenant
-	reconcileOnce(t, r, "acme-water2") // 6. membership label, 7. finalizer
+	reconcileOnce(t, r, "acme-water2") // revokes RBAC, cordons, deletes namespace
+	finishNamespaceDeletion(t, "acme-water2-app")
+	reconcileOnce(t, r, "acme-water2") // removes membership label & finalizer
 	if err := testClient.Get(ctx, client.ObjectKey{Name: "acme-water2"}, &v1.PlatformWorkspace{}); err == nil {
 		t.Fatal("PlatformWorkspace still there")
 	}

@@ -17,6 +17,7 @@ import (
 // TestQuiet uses errors from the API server itself, so that the names a
 // NotFound carries are the real ones.
 func TestQuiet(t *testing.T) {
+	needEnv(t)
 	ctx := context.Background()
 	req := ctrl.Request{NamespacedName: types.NamespacedName{Name: "quiet-gone"}}
 

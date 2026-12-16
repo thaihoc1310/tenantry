@@ -12,18 +12,14 @@ import (
 // baseConditions are the conditions every Workspace needs True to be Ready
 // (architecture/04 §1.2); applicable adds those that depend on its spec.
 var baseConditions = []string{
-	v1.ConditionComputeReady, v1.ConditionCapsuleTenantReady, v1.ConditionPolicyReady, v1.ConditionIdentityBindingsReady,
+	v1.ConditionComputeReady, v1.ConditionNamespacesReady, v1.ConditionPolicyReady, v1.ConditionIdentityBindingsReady,
 }
 
-// applicable: NetworkReady counts only for a Workspace with a network,
-// ProxyAccessReady only when the operator probes Capsule Proxy.
-func applicable(ws *v1.PlatformWorkspace, proxy bool) []string {
+// applicable: NetworkReady counts only for a Workspace with a network.
+func applicable(ws *v1.PlatformWorkspace) []string {
 	out := slices.Clone(baseConditions)
 	if ws.Spec.Network != nil {
 		out = append(out, v1.ConditionNetworkReady)
-	}
-	if proxy {
-		out = append(out, v1.ConditionProxyAccessReady)
 	}
 	return out
 }

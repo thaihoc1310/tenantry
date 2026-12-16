@@ -49,3 +49,27 @@ resources:
 # tenantry-node-labels). Empty: the operator alone. A cluster admin group
 # that can delete the policy anyway gains nothing from being refused.
 nodeLabelAdmins: []
+
+# Group of all tenant users allowed to self-create and delete Workspace
+# Namespaces (subject to the operator's Namespace admission webhooks).
+tenantUsersGroup: oidc:tenantry:tenant-users
+
+# Admission webhook server inside tenantry-operator (Namespace self-creation/
+# deletion and shared Workspace quota enforcement).
+webhook:
+  enabled: true
+  port: 9443
+
+# Minimal deny-by-default Kubernetes API reverse proxy (operator/cmd/proxy).
+proxy:
+  enabled: true
+  port: 9001
+  image:
+    repository: tenantry/proxy
+    tag: ""            # defaults to the chart appVersion
+    pullPolicy: IfNotPresent
+  nodeSelector: {}
+  tolerations: []
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 512Mi }

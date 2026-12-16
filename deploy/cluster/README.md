@@ -1,12 +1,13 @@
 # deploy/cluster — nền của Cluster
 
 Dựng mọi thứ Tenantry cần trên một cụm kubeadm trần (IMPLEMENTATION-PLAN M1): storage, ingress, TLS,
-PostgreSQL, Keycloak, OIDC cho kube-apiserver, Capsule, Capsule Proxy, Headlamp.
+PostgreSQL, Keycloak, OIDC cho kube-apiserver và Headlamp.
 
 ```sh
 make cluster-up       # chạy lần lượt các script đánh số; chạy lại bao nhiêu lần cũng được
-make cluster-verify   # kiểm tra nền làm đúng việc của nó; in PASS/FAIL từng mục
-make deploy           # cài chart của Tenantry (hiện có tenantry-backend) lên nền này
+make deploy-operator  # build và cài tenantry-operator, tenantry-proxy và Ingress kube-a
+make deploy           # cài tenantry-backend và tenantry-web lên nền này
+make cluster-verify   # kiểm tra nền, operator và proxy; in PASS/FAIL từng mục
 ```
 
 Mọi giá trị riêng của cụm (tên node, IP public, domain, phiên bản chart) nằm ở [`env.sh`](env.sh) và
@@ -25,7 +26,6 @@ Mọi giá trị riêng của cụm (tên node, IP public, domain, phiên bản 
 | `50-postgres.sh` | PostgreSQL (chart [`charts/postgres`](charts/postgres)), database `tenantry` và `keycloak`, Secret `tenantry-db` | `tenantry-system` |
 | `60-keycloak.sh` | Keycloak (chart keycloakx), realm [`../keycloak/realm-tenantry.json`](../keycloak/realm-tenantry.json) | `keycloak` |
 | `70-apiserver.sh` | kube-apiserver nhận token Keycloak, bật `PodNodeSelector` và `PodTolerationRestriction` | static Pod trên cp1 |
-| `80-capsule.sh` | Capsule, Capsule Proxy tại `kube-a.tenantry.site` | `capsule-system` |
 | `85-headlamp.sh` | Headlamp tại `console-a.tenantry.site` | `headlamp-system` |
 
 Mọi Pod của nền chạy trên system pool, trừ Traefik (node control-plane, nơi IP public đi vào) và
@@ -59,6 +59,10 @@ DaemonSet chạy trên mọi node. Mọi namespace ở mức Pod Security `restr
 
 ## Sau khi dựng
 
+- **`make deploy-operator`** cần Go, Docker và SSH với quyền nạp image vào containerd trên
+  `SYSTEM_NODES`. Lệnh build hai image theo hash mã nguồn, cài chart native và cấu hình
+  Ingress `kube-a`. Bước này thay cho `80-capsule.sh`. Khi nâng cấp cụm đã cài Capsule,
+  cần gỡ Ingress cũ `capsule-system/capsule-proxy` trong đợt chuyển đổi để tránh trùng host.
 - **Mật khẩu**, sinh lúc cài, nằm trong Secret, không ở đâu khác:
 
   ```sh
@@ -89,10 +93,13 @@ duyệt không tin:
 
 ```sh
 CLUSTER_ISSUER=letsencrypt-staging make cluster-up
+CLUSTER_ISSUER=letsencrypt-staging make deploy-operator
+CLUSTER_ISSUER=letsencrypt-staging make deploy
 CLUSTER_ISSUER=letsencrypt-staging make cluster-verify
 ```
 
-Rồi chạy lại `make cluster-up` không có biến đó để chuyển sang production. Certificate đổi issuer thì
+Rồi chạy lại `make cluster-up`, `make deploy-operator` và `make deploy` không có biến đó để chuyển
+sang production. Certificate đổi issuer thì
 cert-manager xin lại cert; cấu hình xác thực của kube-apiserver bỏ phần CA staging và được nó tự nạp
 lại (không restart); Headlamp nhận bộ root mới và khởi động lại.
 

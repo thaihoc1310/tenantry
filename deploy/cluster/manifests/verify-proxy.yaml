@@ -1,6 +1,5 @@
-# Used by verify.sh (M11): a Workspace the operator provisions, so that its
-# proxyaccess probe is a member of a Tenant; verify.sh then looks through
-# Capsule Proxy with the probe's token. Deleted when the check is done.
+# verify.sh provisions this Workspace to check Namespace access through tenantry-proxy.
+# The script deletes it after the check.
 apiVersion: tenantry.io/v1alpha1
 kind: PlatformWorkspace
 metadata:

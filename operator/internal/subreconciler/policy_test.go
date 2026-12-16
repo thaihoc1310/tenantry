@@ -6,168 +6,227 @@ import (
 	"testing"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/util/managedfields"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	v1 "github.com/thaihoc1310/tenantry/operator/api/v1alpha1"
 	"github.com/thaihoc1310/tenantry/operator/internal/render"
 )
 
-// Capsule's Ready=False with reason Reconciling is work under way, any other
-// reason a failure.
-func TestCapsuleReady(t *testing.T) {
-	obj := func(reason string) *unstructured.Unstructured {
-		return &unstructured.Unstructured{Object: map[string]any{"status": map[string]any{"conditions": []any{
-			map[string]any{"type": "Ready", "status": "False", "reason": reason, "message": "x"},
-		}}}}
-	}
-	if res, done := capsuleReady("PolicyReady", obj("Reconciling"), "o"); done || res.Condition.Reason != ReasonProgressing {
-		t.Errorf("Reconciling: %+v", res.Condition)
-	}
-	if res, done := capsuleReady("PolicyReady", obj("Failed"), "o"); done || res.Condition.Reason != ReasonCapsuleNotReady {
-		t.Errorf("Failed: %+v", res.Condition)
-	}
-	if res := TenantState("CapsuleTenantReady", obj("Reconciling")); res.Condition.Reason != ReasonProgressing {
-		t.Errorf("Tenant Reconciling: %+v", res.Condition)
-	}
-}
-
-// A replication Ready=False from Capsule's own race (AlreadyExists) or with
-// a condition behind its items is under way for 2 minutes, then a failure;
-// any other item error is a failure at once.
-func TestReplicationRace(t *testing.T) {
-	at := time.Date(2026, 11, 23, 10, 0, 0, 0, time.UTC)
-	now = func() time.Time { return at }
-	defer func() { now = time.Now }()
-	gtr := func(since time.Duration, messages ...string) *unstructured.Unstructured {
-		items := []any{map[string]any{"kind": "LimitRange", "status": map[string]any{"status": "True", "type": "Ready"}}}
-		for _, m := range messages {
-			items = append(items, map[string]any{"kind": "NetworkPolicy", "status": map[string]any{"status": "False", "type": "Ready", "message": m}})
-		}
-		return &unstructured.Unstructured{Object: map[string]any{"status": map[string]any{
-			"conditions": []any{map[string]any{
-				"type": "Ready", "status": "False", "reason": "Failed", "message": "applying of 1 resources failed",
-				"lastTransitionTime": at.Add(-since).Format(time.RFC3339),
-			}},
-			"processedItems": items,
-		}}}
-	}
-	conflict := "apply failed for item 0/raw-3: applying object failed: Operation cannot be fulfilled on networkpolicies.networking.k8s.io \"tenant-allow-dns\": the object has been modified; please apply your changes to the latest version and try again"
-	terminating := "apply failed for item 0/raw-0: creating target: limitranges \"tenantry-defaults\" is forbidden: unable to create new content in namespace x-scratch because it is being terminated"
-	raced := "apply failed for item 0/raw-1: creating target: networkpolicies \"tenant-default-deny\" already exists"
-	staleMeta := "apply failed for item 0/raw-4: applying managed metadata failed: the server rejected our request due to an error in our request"
-	for name, c := range map[string]struct {
-		obj  *unstructured.Unstructured
-		want string
-	}{
-		"only already exists":         {gtr(10*time.Second, raced), ReasonProgressing},
-		"a Namespace being deleted":   {gtr(10*time.Second, terminating), ReasonProgressing},
-		"already exists and conflict": {gtr(10*time.Second, raced, conflict), ReasonProgressing},
-		"stale metadata patch":        {gtr(10*time.Second, staleMeta), ReasonProgressing},
-		"another 422":                 {gtr(10*time.Second, "apply failed for item 0/raw-4: applying object failed: the server rejected our request due to an error in our request"), ReasonCapsuleNotReady},
-		"another error":               {gtr(10*time.Second, raced, "apply failed for item 0/raw-2: admission webhook denied"), ReasonCapsuleNotReady},
-		"condition behind its items":  {gtr(10 * time.Second), ReasonProgressing},
-		"race for 3 minutes":          {gtr(3*time.Minute, raced), ReasonProgressing}, // within one resync
-		"race past the grace":         {gtr(replicationRaceGrace+time.Minute, raced), ReasonCapsuleNotReady},
-	} {
-		res, done := capsuleReady("PolicyReady", c.obj, "LimitRange replication x")
-		if done || res.Condition.Reason != c.want {
-			t.Errorf("%s: %+v, want %s", name, res.Condition, c.want)
-		}
-		if c.want == ReasonCapsuleNotReady && len(c.obj.Object["status"].(map[string]any)["processedItems"].([]any)) > 1 &&
-			!strings.Contains(res.Condition.Message, "apply failed for item") {
-			t.Errorf("%s: the items' messages are missing from %q", name, res.Condition.Message)
-		}
+func testWorkspace(name string) *v1.PlatformWorkspace {
+	return &v1.PlatformWorkspace{
+		ObjectMeta: metav1.ObjectMeta{Name: name},
+		Spec: v1.PlatformWorkspaceSpec{
+			OrganizationID: "org-01jabc",
+			WorkspaceID:    "ws-" + name,
+			ClusterID:      "cluster-a",
+			Namespaces:     []string{"frontend", "backend"},
+			StorageClasses: []string{"fast", "standard"},
+			Compute:        v1.Compute{Mode: v1.ComputeShared, SharedPoolID: "pool-a"},
+			Network:        &v1.Network{AllocationRef: "alloc-1", CIDR: "10.240.10.0/24"},
+			AccessBindings: []v1.AccessBinding{
+				{GroupSubject: "oidc:org_01jabc:group_owner", Role: v1.RoleTenantOwner},
+				{GroupSubject: "oidc:org_01jabc:group_dev", Role: v1.RoleDeveloper},
+			},
+		},
 	}
 }
 
-// With replicas, the copies in the Namespaces decide PolicyReady, not the
-// replication's Ready, which Capsule writes minutes behind them under load
-// (docs/design/policy-ready-copies.md). Its status still fails an item error
-// other than Capsule's own race, fails a race older than 2 minutes while
-// copies are missing, and from generation 2 on waits for Ready on the
-// current spec.
-func TestPolicyTrustsCopies(t *testing.T) {
-	at := time.Date(2026, 12, 6, 8, 0, 0, 0, time.UTC)
-	now = func() time.Time { return at }
-	defer func() { now = time.Now }()
-	const (
-		race    = `apply failed for item 0/raw-1: creating target: networkpolicies "tenant-default-deny" already exists`
-		webhook = "apply failed for item 0/raw-2: admission webhook denied the request"
-	)
-	ws := replicaWorkspace(true)
-	// status: generation gen, Capsule's report about seen (0: none), its
-	// Ready condition (nil: none) since the given time, failed items.
-	gtr := func(gen, seen int64, ready map[string]any, since time.Duration, messages ...string) *unstructured.Unstructured {
-		rep := render.Replication(ws)
-		rep.SetGeneration(gen)
-		status := map[string]any{}
-		if seen > 0 {
-			status["observedGeneration"] = seen
-		}
-		if ready != nil {
-			ready["type"] = "Ready"
-			ready["lastTransitionTime"] = at.Add(-since).Format(time.RFC3339)
-			status["conditions"] = []any{ready}
-		}
-		items := []any{map[string]any{"kind": "LimitRange", "status": map[string]any{"status": "True", "type": "Ready"}}}
-		for _, m := range messages {
-			items = append(items, map[string]any{"kind": "NetworkPolicy", "status": map[string]any{"status": "False", "type": "Ready", "message": m}})
-		}
-		status["processedItems"] = items
-		rep.Object["status"] = status
-		return rep
-	}
-	notReady := func(reason string) map[string]any {
-		return map[string]any{"status": "False", "reason": reason, "message": "applying of 1 resources failed"}
-	}
-	isReady := func() map[string]any { return map[string]any{"status": "True", "reason": "Succeeded"} }
+func TestNamespacesReconcileAndMetadataSync(t *testing.T) {
+	ctx := context.Background()
+	ws := testWorkspace("acme-ns")
+	t.Cleanup(func() { ForgetApplied(ws.Spec.WorkspaceID) })
 
-	for name, c := range map[string]struct {
-		rep    *unstructured.Unstructured
-		copies bool
-		want   string // a reason, or "True"
-	}{
-		"1 no status yet, copies there":            {gtr(1, 0, nil, 0), true, "True"},
-		"2 reconciling, copies missing":            {gtr(1, 1, notReady("Reconciling"), 0), false, ReasonProgressing},
-		"3 webhook error":                          {gtr(1, 1, notReady("Failed"), 0, race, webhook), true, ReasonCapsuleNotReady},
-		"4 behind its items for 3 min, copies":     {gtr(1, 1, notReady("Failed"), 3*time.Minute), true, "True"},
-		"4b race for 3 min, copies there":          {gtr(1, 1, notReady("Failed"), 3*time.Minute, race), true, "True"},
-		"4c race past the grace, copies missing":   {gtr(1, 1, notReady("Failed"), replicationRaceGrace+time.Minute, race), false, ReasonCapsuleNotReady},
-		"4e race for 3 min, copies missing":        {gtr(1, 1, notReady("Failed"), 3*time.Minute, race), false, ReasonProgressing},
-		"4d race for 10 s, copies missing":         {gtr(1, 1, notReady("Failed"), 10*time.Second, race), false, ReasonProgressing},
-		"5 generation 2, report about 1":           {gtr(2, 1, isReady(), 0), true, ReasonProgressing},
-		"5b generation 2, no report":               {gtr(2, 0, isReady(), 0), true, ReasonProgressing},
-		"5c generation 2 reconciling":              {gtr(2, 2, notReady("Reconciling"), 0), true, ReasonProgressing},
-		"6 generation 2 Ready":                     {gtr(2, 2, isReady(), 0), true, "True"},
-		"6b generation 2, race only, copies there": {gtr(2, 2, notReady("Failed"), 0, race), true, ReasonProgressing},
-		"6c generation 2, webhook error":           {gtr(2, 2, notReady("Failed"), 0, webhook), true, ReasonCapsuleNotReady},
-	} {
-		ns := tenantNamespace("acme-solar-web", "uid-web")
-		objs := []client.Object{ns}
-		if c.copies {
-			for _, it := range items(c.rep) {
-				u := &unstructured.Unstructured{}
-				u.SetGroupVersionKind(it.gvk)
-				u.SetName(it.name)
-				u.SetNamespace(ns.Name)
-				objs = append(objs, u)
+	// Pre-create a kubectl-created Namespace with stale metadata and a foreign Namespace.
+	kubectlNS := &corev1.Namespace{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:   "acme-ns-scratch",
+			Labels: map[string]string{v1.LabelWorkspace: ws.Name, "user/keep": "yes"},
+		},
+	}
+	foreignNS := &corev1.Namespace{
+		ObjectMeta: metav1.ObjectMeta{Name: "acme-ns-foreign"},
+	}
+	c := fake.NewClientBuilder().WithScheme(newFakeScheme(t)).WithObjects(kubectlNS, foreignNS).Build()
+
+	res := Namespaces(ctx, c, ws)
+	if res.Condition.Type != v1.ConditionNamespacesReady || res.Condition.Status != metav1.ConditionTrue || res.Condition.Reason != ReasonReconciled {
+		t.Fatalf("Namespaces() = %+v, want NamespacesReady=True/Reconciled", res)
+	}
+
+	// Both portal namespaces created and kubectl namespace synced.
+	for _, name := range []string{"acme-ns-frontend", "acme-ns-backend", "acme-ns-scratch"} {
+		ns := &corev1.Namespace{}
+		if err := c.Get(ctx, client.ObjectKey{Name: name}, ns); err != nil {
+			t.Fatalf("get %s: %v", name, err)
+		}
+		if ns.Labels[v1.LabelWorkspace] != ws.Name || ns.Labels[v1.LabelWorkspaceID] != ws.Spec.WorkspaceID {
+			t.Errorf("%s labels = %v", name, ns.Labels)
+		}
+		if _, cordoned := ns.Labels[v1.LabelCordoned]; cordoned {
+			t.Errorf("%s unexpectedly cordoned", name)
+		}
+		if got := ns.Annotations[v1.AnnotationAllowedStorageClasses]; got != "fast,standard" {
+			t.Errorf("%s allowed-storage-classes = %q, want fast,standard", name, got)
+		}
+		if got := ns.Annotations[render.AnnotationIPv4Pools]; got != `["acme-ns"]` {
+			t.Errorf("%s ipv4pools = %q", name, got)
+		}
+	}
+
+	// Cordon workspace + request a new namespace: existing namespaces get cordoned label,
+	// pending create returns ConditionNamespacesReady=False/Cordoned.
+	ws.Spec.Cordoned = true
+	ws.Spec.Namespaces = []string{"frontend", "backend", "extra"}
+	res = Namespaces(ctx, c, ws)
+	if res.Condition.Status != metav1.ConditionFalse || res.Condition.Reason != ReasonCordoned || !strings.Contains(res.Condition.Message, "acme-ns-extra") {
+		t.Fatalf("cordoned with pending create: %+v", res)
+	}
+	for _, name := range []string{"acme-ns-frontend", "acme-ns-backend", "acme-ns-scratch"} {
+		ns := &corev1.Namespace{}
+		if err := c.Get(ctx, client.ObjectKey{Name: name}, ns); err != nil {
+			t.Fatal(err)
+		}
+		if ns.Labels[v1.LabelCordoned] != "true" {
+			t.Errorf("%s missing cordoned label: %v", name, ns.Labels)
+		}
+	}
+	if err := c.Get(ctx, client.ObjectKey{Name: "acme-ns-extra"}, &corev1.Namespace{}); !apierrors.IsNotFound(err) {
+		t.Errorf("extra namespace created while cordoned: %v", err)
+	}
+
+	// Uncordon + remove storage classes + delete scratch & foreign (delete wins over namespaces).
+	ws.Spec.Cordoned = false
+	ws.Spec.StorageClasses = nil
+	ws.Spec.Namespaces = []string{"frontend", "backend"}
+	ws.Spec.NamespacesToDelete = []string{"acme-ns-scratch", "acme-ns-foreign"}
+	res = Namespaces(ctx, c, ws)
+	if res.Condition.Status != metav1.ConditionFalse || res.Condition.Reason != ReasonProgressing || !strings.Contains(res.Condition.Message, "acme-ns-scratch") {
+		t.Fatalf("after delete request: %+v", res)
+	}
+	if err := c.Get(ctx, client.ObjectKey{Name: "acme-ns-scratch"}, &corev1.Namespace{}); !apierrors.IsNotFound(err) {
+		t.Errorf("acme-ns-scratch not deleted: %v", err)
+	}
+	if err := c.Get(ctx, client.ObjectKey{Name: "acme-ns-foreign"}, &corev1.Namespace{}); err != nil {
+		t.Errorf("foreign namespace deleted: %v", err)
+	}
+	// Cordoned label and allowed-storage-classes annotation removed on remaining live namespaces.
+	ns := &corev1.Namespace{}
+	if err := c.Get(ctx, client.ObjectKey{Name: "acme-ns-frontend"}, ns); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := ns.Labels[v1.LabelCordoned]; ok {
+		t.Errorf("cordoned label not removed after uncordon: %v", ns.Labels)
+	}
+	if _, ok := ns.Annotations[v1.AnnotationAllowedStorageClasses]; ok {
+		t.Errorf("allowed-storage-classes not removed when empty: %v", ns.Annotations)
+	}
+}
+
+func TestPolicyDirectApplyAndStaleCleanup(t *testing.T) {
+	ctx := context.Background()
+	ws := testWorkspace("acme-pol")
+	t.Cleanup(func() { ForgetApplied(ws.Spec.WorkspaceID) })
+
+	now := metav1.NewTime(time.Now())
+	namespaces := []corev1.Namespace{
+		{ObjectMeta: metav1.ObjectMeta{Name: "acme-pol-frontend", Labels: map[string]string{v1.LabelWorkspace: ws.Name}}},
+		{ObjectMeta: metav1.ObjectMeta{Name: "acme-pol-backend", Labels: map[string]string{v1.LabelWorkspace: ws.Name}}},
+		{ObjectMeta: metav1.ObjectMeta{Name: "acme-pol-dying", Labels: map[string]string{v1.LabelWorkspace: ws.Name}, DeletionTimestamp: &now, Finalizers: []string{"kubernetes"}}},
+	}
+	c := fake.NewClientBuilder().WithScheme(newFakeScheme(t)).WithTypeConverters(managedfields.NewDeducedTypeConverter()).WithObjects(&namespaces[0], &namespaces[1], &namespaces[2]).Build()
+
+	res := Policy(ctx, c, ws, namespaces)
+	if res.Condition.Type != v1.ConditionPolicyReady || res.Condition.Status != metav1.ConditionTrue || res.Condition.Reason != ReasonReconciled {
+		t.Fatalf("Policy() = %+v", res)
+	}
+
+	for _, ns := range []string{"acme-pol-frontend", "acme-pol-backend"} {
+		lr := &corev1.LimitRange{}
+		if err := c.Get(ctx, client.ObjectKey{Namespace: ns, Name: render.LimitRangeName}, lr); err != nil {
+			t.Fatalf("LimitRange in %s: %v", ns, err)
+		}
+		var nps networkingv1.NetworkPolicyList
+		if err := c.List(ctx, &nps, client.InNamespace(ns)); err != nil {
+			t.Fatal(err)
+		}
+		if len(nps.Items) != 5 {
+			t.Errorf("NetworkPolicies in %s = %d, want 5", ns, len(nps.Items))
+		}
+	}
+	// Terminating namespace must be skipped.
+	if err := c.Get(ctx, client.ObjectKey{Namespace: "acme-pol-dying", Name: render.LimitRangeName}, &corev1.LimitRange{}); !apierrors.IsNotFound(err) {
+		t.Errorf("LimitRange applied into terminating namespace: %v", err)
+	}
+
+	// Also add an unmanaged user NetworkPolicy in frontend; turning Network=nil
+	// should delete only managed NetworkPolicies and keep the user one.
+	userNP := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Name: "user-policy", Namespace: "acme-pol-frontend"}}
+	if err := c.Create(ctx, userNP); err != nil {
+		t.Fatal(err)
+	}
+	ws.Spec.Network = nil
+	res = Policy(ctx, c, ws, namespaces)
+	if res.Condition.Status != metav1.ConditionTrue {
+		t.Fatalf("Policy(network=nil) = %+v", res)
+	}
+	var nps networkingv1.NetworkPolicyList
+	if err := c.List(ctx, &nps, client.InNamespace("acme-pol-frontend")); err != nil {
+		t.Fatal(err)
+	}
+	if len(nps.Items) != 1 || nps.Items[0].Name != "user-policy" {
+		t.Errorf("after network=nil, frontend NetworkPolicies = %+v, want only user-policy", nps.Items)
+	}
+}
+
+func TestRBACDirectApplyAndCleanup(t *testing.T) {
+	ctx := context.Background()
+	ws := testWorkspace("acme-rbac")
+	t.Cleanup(func() { ForgetApplied(ws.Spec.WorkspaceID) })
+
+	namespaces := []corev1.Namespace{
+		{ObjectMeta: metav1.ObjectMeta{Name: "acme-rbac-frontend", Labels: map[string]string{v1.LabelWorkspace: ws.Name}}},
+		{ObjectMeta: metav1.ObjectMeta{Name: "acme-rbac-backend", Labels: map[string]string{v1.LabelWorkspace: ws.Name}}},
+	}
+	c := fake.NewClientBuilder().WithScheme(newFakeScheme(t)).WithObjects(&namespaces[0], &namespaces[1]).Build()
+
+	res := RBAC(ctx, c, ws, namespaces)
+	if res.Condition.Type != v1.ConditionIdentityBindingsReady || res.Condition.Status != metav1.ConditionTrue || res.Condition.Reason != ReasonReconciled {
+		t.Fatalf("RBAC() = %+v", res)
+	}
+	for _, ns := range []string{"acme-rbac-frontend", "acme-rbac-backend"} {
+		for _, name := range []string{render.RoleBindingOwner, render.RoleBindingDeveloper} {
+			rb := &rbacv1.RoleBinding{}
+			if err := c.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, rb); err != nil {
+				t.Fatalf("RoleBinding %s/%s: %v", ns, name, err)
+			}
+			if len(rb.Subjects) != 1 {
+				t.Errorf("%s/%s subjects = %v", ns, name, rb.Subjects)
 			}
 		}
-		cl := replicaClient(t, objs...)
-		res, stop := replicationGate("PolicyReady", c.rep, "LimitRange replication x")
-		if !stop {
-			res, _ = replicated(context.Background(), cl, ws, c.rep, &Replicas{Reader: cl}, nil)
+		if err := c.Get(ctx, client.ObjectKey{Namespace: ns, Name: render.RoleBindingViewer}, &rbacv1.RoleBinding{}); !apierrors.IsNotFound(err) {
+			t.Errorf("viewer RoleBinding unexpectedly created in %s: %v", ns, err)
 		}
-		got := res.Condition.Reason
-		if res.Condition.Status == metav1.ConditionTrue {
-			got = "True"
+	}
+
+	// Remove developer binding -> tenantry-developer deleted, tenantry-owner kept.
+	ws.Spec.AccessBindings = ws.Spec.AccessBindings[:1]
+	res = RBAC(ctx, c, ws, namespaces)
+	if res.Condition.Status != metav1.ConditionTrue {
+		t.Fatalf("RBAC(after removing dev) = %+v", res)
+	}
+	for _, ns := range []string{"acme-rbac-frontend", "acme-rbac-backend"} {
+		if err := c.Get(ctx, client.ObjectKey{Namespace: ns, Name: render.RoleBindingDeveloper}, &rbacv1.RoleBinding{}); !apierrors.IsNotFound(err) {
+			t.Errorf("developer RoleBinding not deleted in %s: %v", ns, err)
 		}
-		if got != c.want {
-			t.Errorf("%s: %+v, want %s", name, res.Condition, c.want)
-		}
-		if got == ReasonCapsuleNotReady && !strings.Contains(res.Condition.Message, "apply failed for item") {
-			t.Errorf("%s: the items' messages are missing from %q", name, res.Condition.Message)
+		if err := c.Get(ctx, client.ObjectKey{Namespace: ns, Name: render.RoleBindingOwner}, &rbacv1.RoleBinding{}); err != nil {
+			t.Errorf("owner RoleBinding missing in %s: %v", ns, err)
 		}
 	}
 }

@@ -6,7 +6,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 ensure_namespace headlamp-system restricted
 
 # Roots of the certificates Headlamp has to trust: Keycloak's (OIDC) and
-# Capsule Proxy's (the Kubernetes API). Rewritten when CLUSTER_ISSUER changes.
+# tenantry-proxy's (the Kubernetes API). Rewritten when CLUSTER_ISSUER changes.
 letsencrypt_roots |
   kubectl -n headlamp-system create configmap letsencrypt-roots --from-file=ca.crt=/dev/stdin \
     --dry-run=client -o yaml | kubectl apply -f -

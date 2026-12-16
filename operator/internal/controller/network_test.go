@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -36,21 +38,19 @@ func ipamBlock(t *testing.T, name, cidr string, used int) *unstructured.Unstruct
 }
 
 // A Workspace with a network: its IPPool, NetworkReady among the conditions
-// it needs, the Namespace annotation and the baseline policies; on delete
-// the pool goes only once Calico gives out none of its addresses, and the
-// Workspace waits for the blocks to go too (IMPLEMENTATION-PLAN §4.3 step 5).
+// it needs, the Namespace annotation and the 5 baseline NetworkPolicies; on
+// delete the pool goes only once Calico gives out none of its addresses, and
+// the Workspace waits for the blocks to go too.
 func TestWorkspaceNetwork(t *testing.T) {
 	needEnv(t)
 	ctx := context.Background()
 	r := newWorkspaceReconciler()
 	ws := newWorkspace("acme-net")
-	ws.Spec.Namespaces = nil
+	ws.Spec.Namespaces = []string{"app"}
 	ws.Spec.Network = &v1.Network{AllocationRef: "netalloc-1", CIDR: "10.240.70.0/24"}
 	if err := testClient.Create(ctx, ws); err != nil {
 		t.Fatal(err)
 	}
-	reconcileOnce(t, r, "acme-net")
-	capsuleReconciles(t, "acme-net")
 	reconcileOnce(t, r, "acme-net")
 	ws = getWorkspace(t, "acme-net")
 	if c := condition(ws, v1.ConditionNetworkReady); c.Status != metav1.ConditionTrue || ws.Status.Phase != v1.PhaseReady {
@@ -67,9 +67,19 @@ func TestWorkspaceNetwork(t *testing.T) {
 	if len(pool.GetOwnerReferences()) != 1 {
 		t.Error("IPPool has no owner reference")
 	}
-	tenant := getTenant(t, "acme-net")
-	if !strings.Contains(strings.Join(tenantRuleStrings(tenant), " "), `managed:["acme-net"]`) {
-		t.Errorf("Tenant rules lack the ipv4pools managed value: %v", tenantRuleStrings(tenant))
+	ns := &corev1.Namespace{}
+	if err := testClient.Get(ctx, client.ObjectKey{Name: "acme-net-app"}, ns); err != nil {
+		t.Fatal(err)
+	}
+	if ns.Annotations[render.AnnotationIPv4Pools] != `["acme-net"]` || ns.Labels[render.LabelNetwork] != "true" {
+		t.Errorf("Namespace network metadata: labels=%v annotations=%v", ns.Labels, ns.Annotations)
+	}
+	var nps networkingv1.NetworkPolicyList
+	if err := testClient.List(ctx, &nps, client.InNamespace("acme-net-app")); err != nil {
+		t.Fatal(err)
+	}
+	if len(nps.Items) != 5 {
+		t.Errorf("NetworkPolicies = %d, want 5", len(nps.Items))
 	}
 
 	// Someone changes the pool: it is put back.
@@ -92,11 +102,9 @@ func TestWorkspaceNetwork(t *testing.T) {
 	if err := testClient.Delete(ctx, getWorkspace(t, "acme-net")); err != nil {
 		t.Fatal(err)
 	}
-	reconcileOnce(t, r, "acme-net") // 1. rights
-	capsuleReconciles(t, "acme-net")
-	reconcileOnce(t, r, "acme-net") // 4. replication
-	reconcileOnce(t, r, "acme-net") // 4. Tenant
-	reconcileOnce(t, r, "acme-net") // 5. addresses in use
+	reconcileOnce(t, r, "acme-net") // deletes namespace
+	finishNamespaceDeletion(t, "acme-net-app")
+	reconcileOnce(t, r, "acme-net") // addresses in use
 	if c := condition(getWorkspace(t, "acme-net"), v1.ConditionDeleting); !strings.Contains(c.Message, "10.240.70.0/26 (1 addresses)") ||
 		strings.Contains(c.Message, "10.240.71") {
 		t.Errorf("Deleting %+v", c)
@@ -127,23 +135,4 @@ func TestWorkspaceNetwork(t *testing.T) {
 	if err := testClient.Get(ctx, client.ObjectKey{Name: "acme-net"}, &v1.PlatformWorkspace{}); err == nil {
 		t.Fatal("PlatformWorkspace still there")
 	}
-}
-
-// tenantRuleStrings flattens the Tenant's metadata rules to key:value words.
-func tenantRuleStrings(tenant *unstructured.Unstructured) []string {
-	var out []string
-	rules, _, _ := unstructured.NestedSlice(tenant.Object, "spec", "rules")
-	for _, raw := range rules {
-		md, _, _ := unstructured.NestedSlice(raw.(map[string]any), "enforce", "metadata")
-		for _, m := range md {
-			ann, _, _ := unstructured.NestedMap(m.(map[string]any), "annotations")
-			if v, found := ann[render.AnnotationIPv4Pools].(map[string]any); found {
-				for k, val := range v {
-					s, _ := val.(string)
-					out = append(out, k+":"+s)
-				}
-			}
-		}
-	}
-	return out
 }

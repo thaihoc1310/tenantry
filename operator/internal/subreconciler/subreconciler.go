@@ -12,10 +12,12 @@ import (
 	"sync"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	v1 "github.com/thaihoc1310/tenantry/operator/api/v1alpha1"
@@ -23,6 +25,9 @@ import (
 
 // FieldManager of every server-side apply of the controller (IMPLEMENTATION-PLAN §4.2).
 const FieldManager = "tenantry-workspace-controller"
+
+// maxNamespaceConcurrency bounds parallel per-Namespace applies within one Workspace.
+const maxNamespaceConcurrency = 8
 
 // Reasons of the conditions the steps report. A False condition with
 // ReasonProgressing is a step still under way; any other False reason is a
@@ -34,12 +39,10 @@ const (
 	// trying again with the same spec cannot help.
 	ReasonRejected    = "Rejected"
 	ReasonApplyFailed = "ApplyFailed"
-	// ReasonCapsuleNotReady: Capsule reports one of its objects not Ready.
-	ReasonCapsuleNotReady = "CapsuleNotReady"
 	// ReasonNamespaceFailed: a Namespace could not be created or deleted.
 	ReasonNamespaceFailed = "NamespaceFailed"
-	// ReasonCordoned: the Workspace is cordoned, so Capsule refuses the
-	// Namespace changes still pending.
+	// ReasonCordoned: the Workspace is cordoned, so pending Namespace changes
+	// are held until it is uncordoned.
 	ReasonCordoned = "Cordoned"
 )
 
@@ -76,19 +79,15 @@ func failure(t string, err error) Result {
 //
 // An apply that would send what the last one sent, to an object nobody has
 // written since (same resourceVersion), would change nothing: it is skipped
-// and obj is the live object (B5: six such applies a pass, each through
-// Capsule's webhooks). Any write to the object, a spec that renders
+// and obj is the live object. Any write to the object, a spec that renders
 // differently or a restart of the operator (nothing remembered) applies again.
-// Whether obj merely contains what is wanted is not enough: a field the
-// render no longer sends (additionalRoleBindings once the last binding goes)
-// must be applied away.
 func Apply(ctx context.Context, c client.Client, obj *unstructured.Unstructured) error {
 	raw, err := json.Marshal(obj.Object)
 	if err != nil {
 		return err
 	}
 	sum := sha256.Sum256(raw)
-	key := obj.GroupVersionKind().String() + "/" + obj.GetNamespace() + "/" + obj.GetName()
+	key := appliedKey(obj.GroupVersionKind(), obj.GetNamespace(), obj.GetName())
 	applied.Lock()
 	last, seen := applied.m[key]
 	applied.Unlock()
@@ -105,6 +104,16 @@ func Apply(ctx context.Context, c client.Client, obj *unstructured.Unstructured)
 	applied.m[key] = appliedObject{sum: sum, rv: obj.GetResourceVersion(), workspaceID: obj.GetLabels()[v1.LabelWorkspaceID]}
 	applied.Unlock()
 	return nil
+}
+
+func appliedKey(gvk schema.GroupVersionKind, ns, name string) string {
+	return gvk.String() + "/" + ns + "/" + name
+}
+
+func forgetAppliedObject(gvk schema.GroupVersionKind, ns, name string) {
+	applied.Lock()
+	delete(applied.m, appliedKey(gvk, ns, name))
+	applied.Unlock()
 }
 
 // applied is what Apply last sent to each object, by GVK/namespace/name.
@@ -131,8 +140,8 @@ func ForgetApplied(workspaceID string) {
 }
 
 // readLive reads obj's object as it is, from the manager's cache: typed when
-// the scheme knows the kind (Namespace, Ingress), so no second informer
-// starts beside the typed one.
+// the scheme knows the kind (Namespace, Ingress, LimitRange, NetworkPolicy,
+// RoleBinding), so no second informer starts beside the typed one.
 func readLive(ctx context.Context, c client.Client, obj *unstructured.Unstructured) (*unstructured.Unstructured, error) {
 	gvk := obj.GroupVersionKind()
 	key := client.ObjectKeyFromObject(obj)
@@ -156,6 +165,53 @@ func readLive(ctx context.Context, c client.Client, obj *unstructured.Unstructur
 	live := &unstructured.Unstructured{Object: m}
 	live.SetGroupVersionKind(gvk)
 	return live, nil
+}
+
+// forEachLiveNamespace runs fn concurrently for every non-terminating Namespace
+// in namespaces, bounded by maxNamespaceConcurrency, cancelling on first error.
+func forEachLiveNamespace(ctx context.Context, namespaces []corev1.Namespace, fn func(context.Context, string) error) error {
+	var live []string
+	for i := range namespaces {
+		if namespaces[i].DeletionTimestamp == nil {
+			live = append(live, namespaces[i].Name)
+		}
+	}
+	if len(live) == 0 {
+		return nil
+	}
+	if len(live) == 1 {
+		return fn(ctx, live[0])
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	sem := make(chan struct{}, min(maxNamespaceConcurrency, len(live)))
+	var (
+		wg       sync.WaitGroup
+		mu       sync.Mutex
+		firstErr error
+	)
+	for _, ns := range live {
+		wg.Add(1)
+		go func(ns string) {
+			defer wg.Done()
+			select {
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
+			case <-ctx.Done():
+				return
+			}
+			if err := fn(ctx, ns); err != nil {
+				mu.Lock()
+				if firstErr == nil {
+					firstErr = err
+					cancel()
+				}
+				mu.Unlock()
+			}
+		}(ns)
+	}
+	wg.Wait()
+	return firstErr
 }
 
 // IsTransient tells a step's error worth returning to controller-runtime (it

@@ -1,4 +1,4 @@
-# Only what `go build ./cmd/manager` needs goes into the build context.
+# Build context for the operator and proxy images.
 *
 !go.mod
 !go.sum

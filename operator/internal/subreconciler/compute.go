@@ -26,8 +26,8 @@ const (
 
 // Compute reports ComputeReady and, for a Dedicated Workspace, puts the
 // membership label workspaces.tenantry.io/<ws-id>=true on its node
-// (sub-reconciler compute, IMPLEMENTATION-PLAN §4.1). The Tenant's
-// nodeSelector, which holds the Pods there, is rendered with the Tenant.
+// (sub-reconciler compute, IMPLEMENTATION-PLAN §4.1). The Namespace
+// nodeSelector and toleration annotations hold the Pods there.
 func Compute(ctx context.Context, c client.Client, ws *v1.PlatformWorkspace) Result {
 	const t = v1.ConditionComputeReady
 	if ws.Spec.Compute.Mode != v1.ComputeDedicated {

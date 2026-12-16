@@ -177,7 +177,10 @@ func TestIsolationDedicated(t *testing.T) {
 	grantID := give.Items[0].ID
 
 	var ws struct {
-		Workspace struct{ ID string } `json:"workspace"`
+		Workspace struct {
+			ID      string
+			K8sName string
+		} `json:"workspace"`
 		Operation struct{ ID string } `json:"operation"`
 	}
 	if code := owner.api(t, http.MethodPost, "/organizations/"+slug+"/workspaces", map[string]any{
@@ -200,6 +203,7 @@ func TestIsolationDedicated(t *testing.T) {
 	})
 	owner.operation(t, ws.Operation.ID)
 	ns := slug + "-water-app"
+	checkWorkspaceLabel(t, ns, ws.Workspace.K8sName)
 	tenantOwner := tenantAs(t, "oidc:optest-dedicated", "oidc:"+admins.MachineName)
 	guaranteed := func(name string, mutate ...func(*corev1.Pod)) *corev1.Pod {
 		return pod(ns, name, append([]func(*corev1.Pod){func(p *corev1.Pod) {

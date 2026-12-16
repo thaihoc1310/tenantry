@@ -32,7 +32,7 @@ func Unschedulable(p *corev1.Pod) string {
 // live Namespaces: in total, with the message of the one waiting the longest
 // (nil when there is none), and per Namespace. It does not touch a
 // condition: a Workspace whose Pods do not fit is still Ready, its pool is
-// what is full (ADR-0017). The operator caches Pending Pods only.
+// what is full (ADR-0017). The operator caches active (non-terminal) Pods.
 func Scheduling(ctx context.Context, c client.Reader, namespaces []corev1.Namespace) (*v1.SchedulingStatus, map[string]int32, error) {
 	var out *v1.SchedulingStatus
 	var oldest string // namespace/name of the Pod out.Message is from

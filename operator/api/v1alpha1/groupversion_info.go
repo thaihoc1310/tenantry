@@ -31,10 +31,15 @@ const (
 	// AnnotationForceDelete is set by the worker on :force; the finalizer
 	// stops waiting for PVCs.
 	AnnotationForceDelete = "tenantry.io/force-delete"
+	// AnnotationAllowedStorageClasses holds the sorted comma-separated list of
+	// StorageClasses allowed for PVCs in a Workspace Namespace, enforced by VAP.
+	AnnotationAllowedStorageClasses = "tenantry.io/allowed-storage-classes"
 
 	// Labels of a PlatformWorkspace, and managed labels of every object the
 	// controller renders (PRODUCT-PLAN §18).
 	LabelManaged        = "tenantry.io/managed"
+	LabelWorkspace      = "tenantry.io/workspace"
+	LabelCordoned       = "tenantry.io/cordoned"
 	LabelOrganizationID = "tenantry.io/organization-id"
 	LabelWorkspaceID    = "tenantry.io/workspace-id"
 	LabelClusterID      = "tenantry.io/cluster-id"
@@ -58,6 +63,7 @@ const (
 // DedicatedNodeCapacityReserved belong to the API and never appear on a CR.
 const (
 	ConditionCapsuleTenantReady    = "CapsuleTenantReady"
+	ConditionNamespacesReady       = "NamespacesReady"
 	ConditionIdentityBindingsReady = "IdentityBindingsReady"
 	ConditionPolicyReady           = "PolicyReady"
 	ConditionComputeReady          = "ComputeReady"

@@ -58,9 +58,10 @@ spec:
 ---
 # A tenant may not pick a node by name (architecture/05 §2). Hardening only:
 # kubelet already refuses a Pod whose node does not match its Namespace's
-# node selector; this says why at once. Only tenant callers (oidc:) are
-# checked: controllers create Pods from these templates with their own
-# identity, so the templates are checked too.
+# node selector; this says why at once. Non-privileged callers (tenant OIDC
+# users and tenant ServiceAccounts) are checked; workload controllers in
+# kube-system create Pods from these templates with their own identity, so
+# the templates are checked too.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -84,8 +85,14 @@ spec:
         operations: [CREATE, UPDATE]
         resources: [jobs, cronjobs]
   matchConditions:
-    - name: tenant-caller
-      expression: request.userInfo.username.startsWith('oidc:')
+    - name: not-the-operator
+      expression: request.userInfo.username != {{ $operator | quote }}
+    - name: not-system-caller
+      expression: >-
+        (!request.userInfo.username.startsWith('system:') || request.userInfo.username.startsWith('system:serviceaccount:')) &&
+        !request.userInfo.username.startsWith('system:serviceaccount:kube-system:')
+    - name: not-cluster-admin
+      expression: "!request.userInfo.groups.exists(g, g in ['system:masters', 'kubeadm:cluster-admins'])"
   variables:
     - name: podSpec
       expression: >-
@@ -108,12 +115,13 @@ spec:
   matchResources:
     namespaceSelector:
       matchExpressions:
-        - {key: capsule.clastix.io/tenant, operator: Exists}
+        - {key: tenantry.io/workspace, operator: Exists}
 ---
 # A tenant may not pick its Pods' addresses (architecture/05 §5): Calico
 # prefers a Pod's annotations to its Namespace's, and a Manual pool gives
-# addresses to whoever names it. Only tenant callers (oidc:) are checked;
-# the templates of workload controllers are checked too, like nodeName.
+# addresses to whoever names it. Non-privileged callers (tenant OIDC users
+# and tenant ServiceAccounts) are checked; the templates of workload
+# controllers are checked too, like nodeName.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -137,8 +145,14 @@ spec:
         operations: [CREATE, UPDATE]
         resources: [jobs, cronjobs]
   matchConditions:
-    - name: tenant-caller
-      expression: request.userInfo.username.startsWith('oidc:')
+    - name: not-the-operator
+      expression: request.userInfo.username != {{ $operator | quote }}
+    - name: not-system-caller
+      expression: >-
+        (!request.userInfo.username.startsWith('system:') || request.userInfo.username.startsWith('system:serviceaccount:')) &&
+        !request.userInfo.username.startsWith('system:serviceaccount:kube-system:')
+    - name: not-cluster-admin
+      expression: "!request.userInfo.groups.exists(g, g in ['system:masters', 'kubeadm:cluster-admins'])"
   variables:
     - name: pod
       expression: >-
@@ -167,16 +181,16 @@ spec:
   matchResources:
     namespaceSelector:
       matchExpressions:
-        - {key: capsule.clastix.io/tenant, operator: Exists}
+        - {key: tenantry.io/workspace, operator: Exists}
 ---
 # A Workspace's Namespace runs no Pod before its baseline NetworkPolicies
-# are there (architecture/05 §6): Capsule replicates them a few seconds
-# after a kubectl-made Namespace appears. tenant-default-deny is the
-# parameter, looked up in the Namespace of the request; none means refused.
-# Every caller is checked, the ReplicaSet controller too: it retries.
+# are there (architecture/05 §6): the operator creates them when a Namespace
+# appears. tenant-default-deny is the parameter, looked up in the Namespace of
+# the request; none means refused. Every caller is checked, the ReplicaSet
+# controller too: it retries.
 # Only Namespaces of a Workspace with a network get the policies, so only
 # those are checked: the binding selects the label tenantry.io/network,
-# which Capsule keeps on them. Not a matchCondition: the API server looks
+# which the operator keeps on them. Not a matchCondition: the API server looks
 # the parameter up before it evaluates matchConditions, so a missing
 # parameter would refuse Pods in every tenant Namespace. With no parameter
 # the API server answers 422 with its own message ("no params found for
@@ -216,17 +230,17 @@ spec:
   matchResources:
     namespaceSelector:
       matchExpressions:
-        - {key: capsule.clastix.io/tenant, operator: Exists}
+        - {key: tenantry.io/workspace, operator: Exists}
         - {key: tenantry.io/network, operator: In, values: ["true"]}
 ---
 # Routes are the only way in (PRODUCT-PLAN §7.6, architecture/05 §7): a
 # tenant writes no Ingress, no cert-manager object (it could get a
 # certificate for someone else's host through the ClusterIssuer), no Gateway
-# API or Traefik object. Capsule's admin role and cert-manager's aggregation
-# give Workspace owners those rights, hence the policy. Only tenant callers
-# (oidc:) are refused, never "everyone but X": the operator writes the
-# Ingresses, and the namespace controller and garbage collector must delete
-# them with their Namespace.
+# API or Traefik object. The admin role and cert-manager's aggregation
+# give Workspace owners those rights, hence the policy. Non-privileged
+# callers (tenant OIDC users and tenant ServiceAccounts) are refused: the
+# operator writes the Ingresses, and the namespace controller and garbage
+# collector must delete them with their Namespace.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -246,8 +260,14 @@ spec:
         operations: [CREATE, UPDATE, DELETE]
         resources: ["*"]
   matchConditions:
-    - name: tenant-caller
-      expression: request.userInfo.username.startsWith('oidc:')
+    - name: not-the-operator
+      expression: request.userInfo.username != {{ $operator | quote }}
+    - name: not-system-caller
+      expression: >-
+        (!request.userInfo.username.startsWith('system:') || request.userInfo.username.startsWith('system:serviceaccount:')) &&
+        !request.userInfo.username.startsWith('system:serviceaccount:kube-system:')
+    - name: not-cluster-admin
+      expression: "!request.userInfo.groups.exists(g, g in ['system:masters', 'kubeadm:cluster-admins'])"
   validations:
     - expression: 'false'
       reason: Forbidden
@@ -266,16 +286,16 @@ spec:
   matchResources:
     namespaceSelector:
       matchExpressions:
-        - {key: capsule.clastix.io/tenant, operator: Exists}
+        - {key: tenantry.io/workspace, operator: Exists}
 ---
 # A Workspace owner binds only their own Organization's groups and the
 # Workspace's ServiceAccounts (architecture/05 §7, 06 §5): revoking a member
 # from a group then revokes their Kubernetes rights. The Organization is the
-# Namespace's tenantry.io/org label, the Tenant its capsule.clastix.io/tenant
-# label; Capsule keeps both. Users, other Organizations' groups and the group
-# of every tenant user (oidc:tenantry:tenant-users) are refused. Only tenant
-# callers (oidc:) are checked: Capsule's additionalRoleBindings come from
-# Capsule.
+# Namespace's tenantry.io/org label, the Workspace its tenantry.io/workspace
+# label; the operator keeps both. Users, other Organizations' groups and the
+# group of every tenant user (oidc:tenantry:tenant-users) are refused.
+# Non-privileged callers (tenant OIDC users and tenant ServiceAccounts) are
+# checked: the operator writes its own RoleBindings.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -291,15 +311,21 @@ spec:
         operations: [CREATE, UPDATE]
         resources: [rolebindings]
   matchConditions:
-    - name: tenant-caller
-      expression: request.userInfo.username.startsWith('oidc:')
+    - name: not-the-operator
+      expression: request.userInfo.username != {{ $operator | quote }}
+    - name: not-system-caller
+      expression: >-
+        (!request.userInfo.username.startsWith('system:') || request.userInfo.username.startsWith('system:serviceaccount:')) &&
+        !request.userInfo.username.startsWith('system:serviceaccount:kube-system:')
+    - name: not-cluster-admin
+      expression: "!request.userInfo.groups.exists(g, g in ['system:masters', 'kubeadm:cluster-admins'])"
   variables:
     - name: labels
       expression: 'has(namespaceObject.metadata.labels) ? namespaceObject.metadata.labels : {}'
     - name: groupPrefix
       expression: "'tenantry.io/org' in variables.labels ? 'oidc:org_' + variables.labels['tenantry.io/org'] + ':' : ''"
     - name: saPrefix
-      expression: "'capsule.clastix.io/tenant' in variables.labels ? variables.labels['capsule.clastix.io/tenant'] + '-' : ''"
+      expression: "'tenantry.io/workspace' in variables.labels ? variables.labels['tenantry.io/workspace'] + '-' : ''"
   validations:
     - expression: >-
         variables.groupPrefix != '' && variables.saPrefix != '' &&
@@ -323,4 +349,405 @@ spec:
   matchResources:
     namespaceSelector:
       matchExpressions:
-        - {key: capsule.clastix.io/tenant, operator: Exists}
+        - {key: tenantry.io/workspace, operator: Exists}
+---
+# Services stay inside the cluster: Routes are the only way to publish an app.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: tenantry-deny-service-types
+  labels:
+    {{- include "tenantry.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [services]
+  validations:
+    - expression: >-
+        !has(object.spec) || !has(object.spec.type) ||
+        !(object.spec.type in ['NodePort', 'LoadBalancer', 'ExternalName'])
+      reason: Forbidden
+      messageExpression: >-
+        'Service type ' + object.spec.type + ' is not allowed in a Workspace; use a Route to publish an app'
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: tenantry-deny-service-types
+  labels:
+    {{- include "tenantry.labels" . | nindent 4 }}
+spec:
+  policyName: tenantry-deny-service-types
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchExpressions:
+        - {key: tenantry.io/workspace, operator: Exists}
+---
+# Containers in a Workspace may only pull images from allowedRegistries.
+# When docker.io is allowed, bare Docker Hub image names (no '.' or ':' in the
+# first path segment, or a single segment like nginx:1.27) are also permitted.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: tenantry-allow-registries
+  labels:
+    {{- include "tenantry.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [UPDATE]
+        resources: [pods/ephemeralcontainers]
+      - apiGroups: [apps]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [deployments, statefulsets, daemonsets, replicasets]
+      - apiGroups: [batch]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [jobs, cronjobs]
+  variables:
+    - name: allowedRegistries
+      expression: {{ (.Values.allowedRegistries | default list) | toJson | quote }}
+    - name: allowDockerHub
+      expression: "'docker.io' in variables.allowedRegistries"
+    - name: podSpec
+      expression: >-
+        request.kind.kind == 'Pod' ? object.spec :
+        request.kind.kind == 'CronJob' ? object.spec.jobTemplate.spec.template.spec : object.spec.template.spec
+    - name: images
+      expression: >-
+        (has(variables.podSpec.containers) ? variables.podSpec.containers.map(c, c.?image.orValue('')) : []) +
+        (has(variables.podSpec.initContainers) ? variables.podSpec.initContainers.map(c, c.?image.orValue('')) : []) +
+        (has(variables.podSpec.ephemeralContainers) ? variables.podSpec.ephemeralContainers.map(c, c.?image.orValue('')) : [])
+  validations:
+    - expression: >-
+        variables.images.all(img,
+          img != '' && (
+            (img.contains('/') && img.split('/')[0] in variables.allowedRegistries) ||
+            (variables.allowDockerHub && (
+              !img.contains('/') ||
+              (!img.startsWith('/') && !img.split('/')[0].contains('.') && !img.split('/')[0].contains(':') && img.split('/')[0] != 'localhost')
+            ))
+          )
+        )
+      reason: Forbidden
+      message: {{ printf "container image must come from an allowed registry (%s)" (join ", " (.Values.allowedRegistries | default list)) | quote }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: tenantry-allow-registries
+  labels:
+    {{- include "tenantry.labels" . | nindent 4 }}
+spec:
+  policyName: tenantry-allow-registries
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchExpressions:
+        - {key: tenantry.io/workspace, operator: Exists}
+---
+# BestEffort Pods escape resource quota accounting: at least one container or
+# initContainer must specify requests or limits (LimitRanger fills defaults
+# before validating admission runs when LimitRange/tenantry-defaults is present).
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: tenantry-deny-besteffort
+  labels:
+    {{- include "tenantry.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE]
+        resources: [pods]
+  variables:
+    - name: allContainers
+      expression: >-
+        object.spec.containers +
+        (has(object.spec.initContainers) ? object.spec.initContainers : [])
+  validations:
+    - expression: >-
+        variables.allContainers.exists(c,
+          has(c.resources) && (
+            (has(c.resources.requests) && size(c.resources.requests) > 0) ||
+            (has(c.resources.limits) && size(c.resources.limits) > 0)
+          )
+        )
+      reason: Forbidden
+      message: BestEffort Pods are not allowed in a Workspace; at least one container must specify resource requests or limits
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: tenantry-deny-besteffort
+  labels:
+    {{- include "tenantry.labels" . | nindent 4 }}
+spec:
+  policyName: tenantry-deny-besteffort
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchExpressions:
+        - {key: tenantry.io/workspace, operator: Exists}
+---
+# PersistentVolumeClaims in a Workspace may only use StorageClasses listed in
+# the Namespace's tenantry.io/allowed-storage-classes annotation when set.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: tenantry-allow-storageclasses
+  labels:
+    {{- include "tenantry.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [persistentvolumeclaims]
+  variables:
+    - name: annotations
+      expression: 'has(namespaceObject.metadata.annotations) ? namespaceObject.metadata.annotations : {}'
+    - name: rawAllowed
+      expression: "'tenantry.io/allowed-storage-classes' in variables.annotations ? variables.annotations['tenantry.io/allowed-storage-classes'] : ''"
+    - name: allowedClasses
+      expression: "variables.rawAllowed != '' ? variables.rawAllowed.split(',') : []"
+  validations:
+    - expression: >-
+        variables.rawAllowed == '' ||
+        !has(object.spec.storageClassName) ||
+        object.spec.storageClassName == '' ||
+        object.spec.storageClassName in variables.allowedClasses
+      reason: Forbidden
+      messageExpression: >-
+        'StorageClass ' + object.spec.storageClassName + ' is not allowed in this Workspace (allowed: ' + variables.rawAllowed + ')'
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: tenantry-allow-storageclasses
+  labels:
+    {{- include "tenantry.labels" . | nindent 4 }}
+spec:
+  policyName: tenantry-allow-storageclasses
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchExpressions:
+        - {key: tenantry.io/workspace, operator: Exists}
+---
+# Lock Namespace metadata managed by the operator and reject ipv6pools on all
+# Namespaces so tenants cannot escape scheduling, network, or storage rules.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: tenantry-lock-namespace-metadata
+  labels:
+    {{- include "tenantry.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [namespaces]
+  variables:
+    - name: isPrivileged
+      expression: >-
+        request.userInfo.username == {{ $operator | quote }} ||
+        (request.userInfo.username.startsWith('system:') && !request.userInfo.username.startsWith('system:serviceaccount:')) ||
+        request.userInfo.username.startsWith('system:serviceaccount:kube-system:') ||
+        request.userInfo.groups.exists(g, g in ['system:masters', 'kubeadm:cluster-admins'])
+    - name: protectedAnnotations
+      expression: >-
+        ['scheduler.alpha.kubernetes.io/node-selector',
+         'scheduler.alpha.kubernetes.io/defaultTolerations',
+         'scheduler.alpha.kubernetes.io/tolerationsWhitelist',
+         'cni.projectcalico.org/ipv4pools',
+         'tenantry.io/allowed-storage-classes']
+    - name: newProtectedAnnots
+      expression: >-
+        has(object.metadata.annotations) ? object.metadata.annotations.filter(k, k in variables.protectedAnnotations)
+        .map(k, k + '=' + object.metadata.annotations[k]) : []
+    - name: oldProtectedAnnots
+      expression: >-
+        oldObject != null && has(oldObject.metadata.annotations) ? oldObject.metadata.annotations.filter(k, k in variables.protectedAnnotations)
+        .map(k, k + '=' + oldObject.metadata.annotations[k]) : []
+    - name: newTenantryLabels
+      expression: >-
+        has(object.metadata.labels) ? object.metadata.labels.filter(k, k.startsWith('tenantry.io/'))
+        .map(k, k + '=' + object.metadata.labels[k]) : []
+    - name: oldTenantryLabels
+      expression: >-
+        oldObject != null && has(oldObject.metadata.labels) ? oldObject.metadata.labels.filter(k, k.startsWith('tenantry.io/'))
+        .map(k, k + '=' + oldObject.metadata.labels[k]) : []
+  validations:
+    - expression: >-
+        variables.isPrivileged ||
+        !has(object.metadata.annotations) ||
+        !('cni.projectcalico.org/ipv6pools' in object.metadata.annotations)
+      reason: Forbidden
+      message: cni.projectcalico.org/ipv6pools is not allowed on Namespaces
+    - expression: >-
+        variables.isPrivileged ||
+        request.operation != 'UPDATE' ||
+        (variables.newProtectedAnnots.all(a, a in variables.oldProtectedAnnots) &&
+         variables.oldProtectedAnnots.all(a, a in variables.newProtectedAnnots) &&
+         variables.newTenantryLabels.all(l, l in variables.oldTenantryLabels) &&
+         variables.oldTenantryLabels.all(l, l in variables.newTenantryLabels))
+      reason: Forbidden
+      message: only the Tenantry operator may modify Workspace scheduling, network, storage-class annotations or tenantry.io/ labels on a Namespace
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: tenantry-lock-namespace-metadata
+  labels:
+    {{- include "tenantry.labels" . | nindent 4 }}
+spec:
+  policyName: tenantry-lock-namespace-metadata
+  validationActions: [Deny]
+---
+# Protect operator-managed NetworkPolicies, LimitRanges, and RoleBindings from
+# tenant tampering, and prevent custom NetworkPolicies from overriding the
+# metadata endpoint egress block (169.254.169.254/32).
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: tenantry-protect-managed-objects
+  labels:
+    {{- include "tenantry.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [networking.k8s.io]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE, DELETE]
+        resources: [networkpolicies]
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE, DELETE]
+        resources: [limitranges]
+      - apiGroups: [rbac.authorization.k8s.io]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE, DELETE]
+        resources: [rolebindings]
+  variables:
+    - name: isPrivileged
+      expression: >-
+        request.userInfo.username == {{ $operator | quote }} ||
+        (request.userInfo.username.startsWith('system:') && !request.userInfo.username.startsWith('system:serviceaccount:')) ||
+        request.userInfo.username.startsWith('system:serviceaccount:kube-system:') ||
+        request.userInfo.groups.exists(g, g in ['system:masters', 'kubeadm:cluster-admins'])
+  validations:
+    - expression: >-
+        variables.isPrivileged ||
+        !(request.operation in ['UPDATE', 'DELETE']) ||
+        oldObject == null ||
+        !has(oldObject.metadata.labels) ||
+        !('tenantry.io/managed' in oldObject.metadata.labels) ||
+        oldObject.metadata.labels['tenantry.io/managed'] != 'true'
+      reason: Forbidden
+      message: objects managed by Tenantry (tenantry.io/managed=true) cannot be modified or deleted by tenants
+    - expression: >-
+        variables.isPrivileged ||
+        request.kind.kind != 'NetworkPolicy' ||
+        request.operation == 'DELETE' ||
+        !has(object.spec.egress) ||
+        object.spec.egress.all(e,
+          has(e.to) && size(e.to) > 0 && e.to.all(p,
+            !has(p.ipBlock) || (
+              has(p.ipBlock.cidr) && isCIDR(p.ipBlock.cidr) && (
+                !cidr(p.ipBlock.cidr).containsIP('169.254.169.254') ||
+                (has(p.ipBlock.except) && p.ipBlock.except.exists(ex, isCIDR(ex) && cidr(ex).containsIP('169.254.169.254')))
+              )
+            )
+          )
+        )
+      reason: Forbidden
+      message: NetworkPolicy egress rules must specify destinations (to) and must not allow metadata endpoint 169.254.169.254/32
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: tenantry-protect-managed-objects
+  labels:
+    {{- include "tenantry.labels" . | nindent 4 }}
+spec:
+  policyName: tenantry-protect-managed-objects
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchExpressions:
+        - {key: tenantry.io/workspace, operator: Exists}
+---
+# Block creating or updating workloads in a cordoned Workspace for non-privileged callers.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: tenantry-cordon-workspace
+  labels:
+    {{- include "tenantry.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods, services, persistentvolumeclaims]
+      - apiGroups: [apps]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [deployments, statefulsets, daemonsets]
+      - apiGroups: [batch]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [jobs, cronjobs]
+  matchConditions:
+    - name: not-the-operator
+      expression: request.userInfo.username != {{ $operator | quote }}
+    - name: not-system-caller
+      expression: >-
+        (!request.userInfo.username.startsWith('system:') || request.userInfo.username.startsWith('system:serviceaccount:')) &&
+        !request.userInfo.username.startsWith('system:serviceaccount:kube-system:')
+    - name: not-cluster-admin
+      expression: "!request.userInfo.groups.exists(g, g in ['system:masters', 'kubeadm:cluster-admins'])"
+  validations:
+    - expression: 'false'
+      reason: Forbidden
+      message: Workspace is cordoned; creating or updating workloads is not allowed
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: tenantry-cordon-workspace
+  labels:
+    {{- include "tenantry.labels" . | nindent 4 }}
+spec:
+  policyName: tenantry-cordon-workspace
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchExpressions:
+        - {key: tenantry.io/workspace, operator: Exists}
+        - {key: tenantry.io/cordoned, operator: In, values: ["true"]}

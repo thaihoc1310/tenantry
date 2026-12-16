@@ -63,7 +63,7 @@ func checkAccess(t *testing.T, who string, user string, groups []string, ns stri
 
 // The permission matrix of Developer and Viewer (architecture/06 §8), the
 // same question `kubectl auth can-i` asks, against the chart's ClusterRoles
-// bound the way Capsule binds them (additionalRoleBindings).
+// bound via native RoleBindings.
 func TestTenantRoles(t *testing.T) {
 	needEnv(t)
 	ctx := context.Background()
@@ -74,7 +74,7 @@ func TestTenantRoles(t *testing.T) {
 	}
 	for role, group := range map[string]string{render.ClusterRoleDeveloper: "oidc:org_01jabc:group_dev", render.ClusterRoleViewer: "oidc:org_01jabc:group_view"} {
 		if err := testClient.Create(ctx, &rbacv1.RoleBinding{
-			ObjectMeta: metav1.ObjectMeta{Name: "capsule-" + role[len("tenantry:"):], Namespace: ns},
+			ObjectMeta: metav1.ObjectMeta{Name: "tenantry-" + role[len("tenantry:tenant-"):], Namespace: ns},
 			RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: role},
 			Subjects:   []rbacv1.Subject{{APIGroup: rbacv1.GroupName, Kind: "Group", Name: group}},
 		}); err != nil {
@@ -136,10 +136,9 @@ func TestOperatorRole(t *testing.T) {
 	}
 	groups := []string{"system:serviceaccounts", "system:serviceaccounts:tenantry-operator", "system:authenticated"}
 	checkAccess(t, "operator", operatorSA, groups, "", []access{
-		{"create", "capsule.clastix.io", "tenants", "", true},
-		{"create", "capsule.clastix.io", "globaltenantresources", "", true},
-		{"list", "capsule.clastix.io", "globalresourcequotas", "", true},
-		{"patch", "capsule.clastix.io", "globalresourcequotas", "", false},
+		{"create", "capsule.clastix.io", "tenants", "", false},
+		{"create", "capsule.clastix.io", "globaltenantresources", "", false},
+		{"list", "capsule.clastix.io", "globalresourcequotas", "", false},
 		{"patch", "", "nodes", "", true},
 		{"create", "", "namespaces", "", true},
 		{"update", "tenantry.io", "platformworkspaces", "status", true},
@@ -150,12 +149,15 @@ func TestOperatorRole(t *testing.T) {
 		{"patch", "tenantry.io", "platformnodeinventories", "", false},
 		{"create", "cert-manager.io", "certificates", "", false},
 		{"get", "", "secrets", "", false},
-		{"create", "rbac.authorization.k8s.io", "rolebindings", "", false},
 		{"delete", "", "nodes", "", false},
 		{"create", "", "pods", "", false},
-		{"get", "", "limitranges", "", true},
-		{"get", "networking.k8s.io", "networkpolicies", "", true},
-		{"list", "networking.k8s.io", "networkpolicies", "", false},
-		{"create", "networking.k8s.io", "networkpolicies", "", false},
+		{"create", "", "limitranges", "", true},
+		{"delete", "", "limitranges", "", true},
+		{"create", "networking.k8s.io", "networkpolicies", "", true},
+		{"delete", "networking.k8s.io", "networkpolicies", "", true},
+		{"create", "rbac.authorization.k8s.io", "rolebindings", "", true},
+		{"delete", "rbac.authorization.k8s.io", "rolebindings", "", true},
+		{"patch", "", "persistentvolumeclaims", "", true},
+		{"delete", "", "persistentvolumeclaims", "", false},
 	})
 }

@@ -12,7 +12,7 @@ import (
 	"github.com/thaihoc1310/tenantry/operator/internal/render"
 )
 
-// Namespaces is status.namespaces: every Namespace of the Tenant, sorted by
+// Namespaces is status.namespaces: every Namespace of the Workspace, sorted by
 // name, source portal when spec.namespaces asked for it and kubectl
 // otherwise, with its share of the quota usage when known.
 func Namespaces(ws *v1.PlatformWorkspace, existing []corev1.Namespace, usage map[string]v1.ResourceList) []v1.NamespaceStatus {
