@@ -221,7 +221,7 @@ e2e-personas: ## Persona scenario of PRODUCT-PLAN §24.3 on the lab (KUBE_CONTEX
 	cd test/e2e && GOWORK=off E2E_KUBE_CONTEXT=$(KUBE_CONTEXT) go test -count=1 -v -timeout 60m ./...
 
 .PHONY: run-operator deploy-operator
-KUBE_CONTEXT ?= hocbt@kubernetes
+KUBE_CONTEXT ?= tenantry-saic
 run-operator: ## Run the operator locally against KUBE_CONTEXT, with your kubeconfig's rights (stop the in-cluster one first)
 	cd $(OPERATOR) && go run ./cmd/manager --context=$(KUBE_CONTEXT) \
 		--service-account=system:serviceaccount:tenantry-operator:tenantry-operator --webhook-port=0 --zap-devel

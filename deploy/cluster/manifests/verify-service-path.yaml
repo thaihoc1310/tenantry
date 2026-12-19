@@ -16,7 +16,7 @@ spec:
   assignmentMode: Manual
   allowedUses: [Workload]
   ipipMode: Never
-  vxlanMode: CrossSubnet
+  vxlanMode: Always
   natOutgoing: true
   nodeSelector: all()
 ---

@@ -21,7 +21,7 @@ import urllib.request
 import uuid
 from datetime import datetime, timezone
 
-CONTEXT = os.environ.get("KUBE_CONTEXT", "hocbt@kubernetes")
+CONTEXT = os.environ.get("KUBE_CONTEXT", "tenantry-saic")
 ZONE = os.environ.get("DNS_ZONE", "tenantry.site")
 PORTAL = f"portal.{ZONE}"
 AUTH = f"auth.{ZONE}"
@@ -30,8 +30,8 @@ CONSOLE = f"console-a.{ZONE}"
 CLUSTER = "cluster-a"
 POOL = "shared-general"
 NETWORK_POOL = "onboarding-pod-network"
-# wk3 left the lab on 2026-12-03 (its VM was removed): wk2 is the only shared node.
-SHARED_NODES = ("fdp-k8s-wk2",)
+# The saic cluster (deploy/cluster/env.sh): k8s-vm3 is the shared node.
+SHARED_NODES = ("k8s-vm3",)
 DEMO_ORG = "acme"
 DEMO_USERS = ("alice", "joe", "bob", "mallory")
 

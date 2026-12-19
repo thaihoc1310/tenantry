@@ -6,26 +6,31 @@ set -euo pipefail
 # The cluster these scripts are written for. Every kubectl and helm call is
 # pinned to this context, whatever `kubectl config current-context` says, so
 # the scripts cannot hit another cluster.
-KUBE_CONTEXT="${KUBE_CONTEXT:-hocbt@kubernetes}"
+KUBE_CONTEXT="${KUBE_CONTEXT:-tenantry-saic}"
 kubectl() { command kubectl --context "${KUBE_CONTEXT}" "$@"; }
 export HELM_KUBECONTEXT="${KUBE_CONTEXT}"
 
-# Node layout (architecture/05-network-and-scheduling.md §1): Traefik on the
-# control-plane node, where the public IP lands; central plane and cluster
-# components on the system pool; tenant workloads on the shared pool.
-INGRESS_NODE="${INGRESS_NODE:-fdp-k8s-cp1}"
+# Node layout (architecture/05-network-and-scheduling.md §1) on the saic VMs:
+# k8s-vm2 (saic2) is control plane, system pool and Traefik at once; k8s-vm3
+# (saic3) the shared pool; k8s-vm4 (saic4) the node for Dedicated grants.
+# saic1 stays outside the cluster: public IP, haproxy to Traefik, NFS.
+# Node names double as SSH hosts (~/.ssh/config, through saic1).
+INGRESS_NODE="${INGRESS_NODE:-k8s-vm2}"
 # SSH host of the control-plane node, for the kube-apiserver flags that only
 # its static Pod manifest can carry (70-apiserver.sh). Needs passwordless sudo.
-CONTROL_PLANE_SSH="${CONTROL_PLANE_SSH:-fdp-k8s-cp1}"
-SYSTEM_NODES="${SYSTEM_NODES:-fdp-k8s-wk1}"
-SHARED_NODES="${SHARED_NODES:-fdp-k8s-wk2}" # wk3 left the lab on 2026-12-03
+CONTROL_PLANE_SSH="${CONTROL_PLANE_SSH:-k8s-vm2}"
+SYSTEM_NODES="${SYSTEM_NODES:-k8s-vm2}"
+SHARED_NODES="${SHARED_NODES:-k8s-vm3}"
 
 # NFS export behind StorageClass standard (05 §9): one VM outside the cluster.
-NFS_SERVER="${NFS_SERVER:-172.21.92.161}"
+NFS_SERVER="${NFS_SERVER:-172.30.163.91}" # saic1
 NFS_SHARE="${NFS_SHARE:-/srv/tenantry}"
 
-# Public entry point: the infrastructure NATs this IP to INGRESS_NODE.
-PUBLIC_IP="${PUBLIC_IP:-203.29.16.150}"
+# Public entry point: the IP lands on saic1, whose haproxy passes TCP 80/443
+# on to INGRESS_NODE with PROXY protocol v2; Traefik trusts that header from
+# EDGE_IP only, so the API sees each client's real address.
+PUBLIC_IP="${PUBLIC_IP:-124.197.28.82}"
+EDGE_IP="${EDGE_IP:-172.30.163.91}"
 APPS_DOMAIN="${APPS_DOMAIN:-mvp.tenantry.site}" # tenant Routes: <name>-<workspace>.APPS_DOMAIN
 DNS_ZONE="${DNS_ZONE:-tenantry.site}"           # platform hosts live directly under it
 # Platform hosts (architecture/01-system-context.md §3). kube-a and console-a

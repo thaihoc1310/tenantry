@@ -22,27 +22,32 @@ Mọi giá trị riêng của cụm (tên node, IP public, domain, phiên bản 
 | `10-nodes.sh` | Label + taint `tenantry.io/compute-pool=system` cho system pool, label `shared-general` cho shared pool | — |
 | `20-storage.sh` | csi-driver-nfs, StorageClass `standard` (mặc định) trên NFS | `kube-system` |
 | `30-cert-manager.sh` | cert-manager, ClusterIssuer `letsencrypt-staging` và `letsencrypt` (DNS-01 qua Cloudflare) | `cert-manager` |
-| `40-traefik.sh` | Traefik trên node control-plane (hostPort 80/443), cert wildcard `*.mvp.tenantry.site` làm cert mặc định, app `demo` | `ingress-system`, `demo` |
+| `40-traefik.sh` | Traefik trên node ingress (hostPort 80/443, nhận PROXY protocol từ haproxy trên saic1), cert wildcard `*.mvp.tenantry.site` làm cert mặc định, app `demo` | `ingress-system`, `demo` |
+| `45-split-dns.sh` | Bên trong cụm, các host của nền (`portal`, `auth`, `kube-a`, `console-a`, `*.mvp`) trỏ thẳng IP nội bộ của node ingress: CoreDNS cho Pod, `/etc/hosts` cho kube-apiserver | `kube-system`, node control-plane |
 | `50-postgres.sh` | PostgreSQL (chart [`charts/postgres`](charts/postgres)), database `tenantry` và `keycloak`, Secret `tenantry-db` | `tenantry-system` |
 | `60-keycloak.sh` | Keycloak (chart keycloakx), realm [`../keycloak/realm-tenantry.json`](../keycloak/realm-tenantry.json) | `keycloak` |
-| `70-apiserver.sh` | kube-apiserver nhận token Keycloak, bật `PodNodeSelector` và `PodTolerationRestriction` | static Pod trên cp1 |
+| `70-apiserver.sh` | kube-apiserver nhận token Keycloak, bật `PodNodeSelector` và `PodTolerationRestriction` | static Pod trên node control-plane |
 | `85-headlamp.sh` | Headlamp tại `console-a.tenantry.site` | `headlamp-system` |
 
-Mọi Pod của nền chạy trên system pool, trừ Traefik (node control-plane, nơi IP public đi vào) và
-DaemonSet chạy trên mọi node. Mọi namespace ở mức Pod Security `restricted`, trừ `ingress-system`
+Bố trí trên 4 VM saic: `k8s-vm2` (saic2) vừa là control plane vừa là system pool và chạy Traefik;
+`k8s-vm3` (saic3) là shared pool; `k8s-vm4` (saic4) để cấp node Dedicated. saic1 nằm ngoài cụm: giữ IP
+public, chạy haproxy chuyển 80/443 sang Traefik, và là NFS server. Mọi Pod của nền chạy trên system
+pool, trừ DaemonSet chạy trên mọi node. Mọi namespace ở mức Pod Security `restricted`, trừ `ingress-system`
 (`privileged`, vì hostPort bị cấm ở cả `baseline` lẫn `restricted`).
 
 ## Làm tay một lần, trước `make cluster-up`
 
 1. **Máy chạy script** có `kubectl`, `helm`, `openssl`, `curl`, `python3`, `ssh`, và một context
-   kubeconfig có quyền cluster-admin (mặc định `hocbt@kubernetes`, đổi bằng `KUBE_CONTEXT`).
-2. **SSH vào node control-plane** bằng key, có `sudo` không hỏi mật khẩu (`CONTROL_PLANE_SSH`, mặc
-   định `fdp-k8s-cp1`). Chỉ `70-apiserver.sh` dùng: cờ của kube-apiserver chỉ sửa được trong static
-   Pod manifest trên node đó.
-3. **NFS server** (VM ngoài cụm) export một thư mục cho dải IP các node, ví dụ trong `/etc/exports`:
+   kubeconfig có quyền cluster-admin (mặc định `tenantry-saic`, đổi bằng `KUBE_CONTEXT`). API server
+   không ra internet: mở tunnel `ssh -f -N -L 16443:172.30.163.149:6443 saic1` và để context trỏ
+   `https://127.0.0.1:16443` (cert của API server có SAN `127.0.0.1`).
+2. **SSH vào các node** bằng chính tên node (`k8s-vm2`…, qua `ProxyJump saic1` trong `~/.ssh/config`),
+   có `sudo` không hỏi mật khẩu. `70-apiserver.sh` và `45-split-dns.sh` sửa node control-plane
+   (`CONTROL_PLANE_SSH`); `make deploy*` nạp image vào containerd của `SYSTEM_NODES`.
+3. **NFS server** (saic1, ngoài cụm) export một thư mục cho dải IP các node, trong `/etc/exports`:
 
    ```
-   /srv/tenantry 172.21.92.0/24(rw,sync,no_subtree_check,no_root_squash)
+   /srv/tenantry 172.30.163.0/24(rw,sync,no_subtree_check,no_root_squash)
    ```
 
    `no_root_squash` là bắt buộc: driver tạo thư mục cho từng volume bằng root, rồi kubelet đổi
@@ -53,14 +58,17 @@ DaemonSet chạy trên mọi node. Mọi namespace ở mức Pod Security `restr
    dùng để tạo bản ghi TXT cho DNS-01). Lưu ở `~/.config/tenantry/cloudflare-token`, quyền `600`
    (đổi đường dẫn bằng `CLOUDFLARE_TOKEN_FILE`). Script đưa nó thẳng vào Secret qua pipe; không chép
    vào repo.
-6. **Mở cổng ở hạ tầng**: NAT `PUBLIC_IP:80` và `:443` về cổng 80/443 của node control-plane, **giữ
-   nguyên IP nguồn** (rate limit theo IP ở API cần IP thật; kiểm bằng `https://demo.mvp.tenantry.site`,
-   app whoami in ra `X-Real-Ip`). Cổng 6443 chỉ để quản trị: giới hạn theo IP nguồn ở firewall.
+6. **Cửa vào trên saic1**: IP public gắn vào saic1, nên haproxy ở đó chuyển TCP 80 và 443 (không giải
+   mã TLS) sang cổng 80/443 của node ingress, kèm `send-proxy-v2` (cấu hình ở
+   `/etc/haproxy/haproxy.cfg`). Traefik chỉ tin header PROXY từ `EDGE_IP` (IP nội bộ của saic1), nhờ
+   đó API vẫn thấy IP thật của người dùng cho rate limit; kiểm bằng `https://demo.mvp.tenantry.site`,
+   app whoami in ra `X-Real-Ip`. Cổng 6443 không mở ra ngoài: quản trị qua tunnel SSH ở bước 1.
 
 ## Sau khi dựng
 
 - **`make deploy-operator`** cần Go, Docker và SSH với quyền nạp image vào containerd trên
-  `SYSTEM_NODES`. Lệnh build hai image theo hash mã nguồn, cài chart native và cấu hình
+  `SYSTEM_NODES`. Các node là amd64: trên máy arm64, build bằng Docker của saic1 với
+  `DOCKER_HOST=ssh://saic1 make deploy-operator` (cũng vậy với `make deploy`). Lệnh build hai image theo hash mã nguồn, cài chart native và cấu hình
   Ingress `kube-a`. Bước này thay cho `80-capsule.sh`. Khi nâng cấp cụm đã cài Capsule,
   cần gỡ Ingress cũ `capsule-system/capsule-proxy` trong đợt chuyển đổi để tránh trùng host.
 - **Mật khẩu**, sinh lúc cài, nằm trong Secret, không ở đâu khác:
@@ -126,7 +134,7 @@ Xem trước cấu hình xác thực mà không thay đổi gì: `deploy/cluster
 - **NFS không ép dung lượng** (PVC chỉ là con số tính quota) và là một điểm chết; tenant ghi đầy
   export thì central plane cũng hết chỗ (architecture/05 §9).
 - **Một Pod Traefik** giữ hostPort: mỗi lần nâng cấp Traefik mất vài giây truy cập.
-- **kube-apiserver lấy cấu hình OIDC qua IP public của chính cụm** (hairpin NAT). Nếu hạ tầng đổi và
-  hairpin không còn, thêm vào `/etc/hosts` của node control-plane một dòng trỏ `auth.tenantry.site`
-  về IP nội bộ của node đó.
+- **Không có hairpin NAT trên saic**: từ trong mạng nội bộ không gọi được IP public của chính nó.
+  `45-split-dns.sh` bù lại cho Pod và kube-apiserver; một tiến trình khác trên node (không qua
+  CoreDNS, không có dòng `/etc/hosts`) gọi các host đó sẽ treo.
 - **Admin `master` của Keycloak là admin tạm** (`KC_BOOTSTRAP_ADMIN_*`), Keycloak cảnh báo trong log.

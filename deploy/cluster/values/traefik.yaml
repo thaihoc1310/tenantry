@@ -10,9 +10,10 @@ global:
   # X-Real-Ip): CGI-style backends would read them as the real header.
   aliasHeadersStrategy: delete
 
-# One Pod on the control-plane node, listening on its ports 80 and 443
-# directly (hostPort): the public IP is NATed to that node, and only a Pod
-# that receives the traffic there sees the real client address.
+# One Pod on the ingress node, listening on its ports 80 and 443 directly
+# (hostPort). The public IP lands on saic1, whose haproxy forwards plain TCP
+# here with PROXY protocol v2; 40-traefik.sh trusts that header from EDGE_IP
+# only, so Traefik still sees each client's real address.
 deployment:
   replicas: 1
   # The default certificate, see providers below. The ConfigMap and the
@@ -33,6 +34,11 @@ additionalVolumeMounts:
 tolerations:
   - key: node-role.kubernetes.io/control-plane
     operator: Exists
+    effect: NoSchedule
+  # On saic the ingress node is also the system pool.
+  - key: tenantry.io/compute-pool
+    operator: Equal
+    value: system
     effect: NoSchedule
 # Two Pods cannot hold the same hostPort on one node: stop the old Pod before
 # starting the new one (a few seconds of downtime per upgrade).

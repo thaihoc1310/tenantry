@@ -307,7 +307,7 @@ flowchart TB
   I3 -->|"NetworkAllocation Allocated<br/>cidr 10.240.64.0/24"| CRN["PlatformWorkspace acme-solar<br/>spec.network.allocationRef / cidr"]
 
   subgraph CALICO["Trong Cluster (Workspace Controller render)"]
-    POOL["Calico IPPool acme-solar<br/>cidr 10.240.64.0/24<br/>assignmentMode Manual<br/>allowedUses [Workload]<br/>blockSize max(26, prefix)<br/>nodeSelector tenantry.io/compute-pool == 'shared-general'<br/>(Dedicated: workspaces.tenantry.io/ws-01jxyz == 'true';<br/>trước M8: all())<br/>vxlanMode CrossSubnet, natOutgoing true"]
+    POOL["Calico IPPool acme-solar<br/>cidr 10.240.64.0/24<br/>assignmentMode Manual<br/>allowedUses [Workload]<br/>blockSize max(26, prefix)<br/>nodeSelector tenantry.io/compute-pool == 'shared-general'<br/>(Dedicated: workspaces.tenantry.io/ws-01jxyz == 'true';<br/>trước M8: all())<br/>vxlanMode Always, natOutgoing true"]
     NSA["Namespace acme-solar-frontend<br/>annotation cni.projectcalico.org/ipv4pools = ['acme-solar']<br/>(metadata managed trong Tenant rules,<br/>tenant sửa thì Capsule đặt lại)"]
     POD["Pod nhận IP trong 10.240.64.0/24<br/>annotation Calico ở mức Pod bị VAP tenantry-tenant-pod-network chặn"]
     CRN --> POOL
@@ -325,7 +325,7 @@ flowchart TB
   class RESERVED r;
 ```
 
-So với lab: lab dùng `/18` cứng cho Solar (`10.240.0.0/18`) và Water (`10.240.64.0/18`) với `nodeSelector: capsule.clastix.io/tenant == "solar"`; Tenantry giữ nguyên mọi field IPPool (`Manual`, `Workload`, `blockSize 26`, `vxlanMode CrossSubnet`, `natOutgoing`) nhưng CIDR đến từ NetworkAllocation và selector theo pool/Workspace.
+So với lab: lab dùng `/18` cứng cho Solar (`10.240.0.0/18`) và Water (`10.240.64.0/18`) với `nodeSelector: capsule.clastix.io/tenant == "solar"`; Tenantry giữ nguyên mọi field IPPool (`Manual`, `Workload`, `blockSize 26`, `natOutgoing`; `vxlanMode` đổi từ `CrossSubnet` sang `Always` khi chuyển sang các VM saic, nơi gói Pod đi thẳng giữa các node bị chặn) nhưng CIDR đến từ NetworkAllocation và selector theo pool/Workspace.
 
 Quy tắc:
 

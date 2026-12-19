@@ -44,9 +44,12 @@ func IPPool(ws *v1.PlatformWorkspace) *unstructured.Unstructured {
 		"assignmentMode": "Manual",
 		"allowedUses":    []any{"Workload"},
 		"ipipMode":       "Never",
-		"vxlanMode":      "CrossSubnet",
-		"natOutgoing":    true,
-		"nodeSelector":   nodeSelectorKey(ws) + " == '" + nodeSelectorValue(ws) + "'",
+		// Always, not CrossSubnet: some clouds (OpenStack port security on
+		// the saic VMs) drop unencapsulated Pod traffic between nodes of one
+		// subnet, as the cluster's default pool already assumes.
+		"vxlanMode":    "Always",
+		"natOutgoing":  true,
+		"nodeSelector": nodeSelectorKey(ws) + " == '" + nodeSelectorValue(ws) + "'",
 	}}}
 	pool.SetGroupVersionKind(IPPoolGVK)
 	pool.SetName(ws.Name)

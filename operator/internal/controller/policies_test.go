@@ -14,6 +14,7 @@ import (
 	networkingv1 "k8s.io/api/networking/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
@@ -98,6 +99,10 @@ func expectAllowed(t *testing.T, what string, err error) {
 func TestChartPolicies(t *testing.T) {
 	needEnv(t)
 	ctx := context.Background()
+	// Before the policies: tenantry-node-labels refuses the envtest admin a pool label.
+	if err := createReadyNode("vap-node", map[string]string{v1.LabelComputePool: "shared-general"}); err != nil {
+		t.Fatal(err)
+	}
 	applyChartPolicies(t)
 	if err := testClient.Create(ctx, &rbacv1.ClusterRole{
 		ObjectMeta: metav1.ObjectMeta{Name: "test-writers"},
@@ -114,9 +119,6 @@ func TestChartPolicies(t *testing.T) {
 		RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: "test-writers"},
 		Subjects:   []rbacv1.Subject{{APIGroup: rbacv1.GroupName, Kind: "Group", Name: "test:writers"}},
 	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := createReadyNode("vap-node", map[string]string{v1.LabelComputePool: "shared-general"}); err != nil {
 		t.Fatal(err)
 	}
 	relabel := func(c client.Client, mutate func(*corev1.Node)) func() error {
@@ -170,7 +172,9 @@ func TestChartPolicies(t *testing.T) {
 	pod := func(name, node string) *corev1.Pod {
 		return &corev1.Pod{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "acme-vap-web"},
-			Spec:       corev1.PodSpec{NodeName: node, Containers: []corev1.Container{{Name: "c", Image: "nginx"}}},
+			// A CPU request keeps tenantry-deny-besteffort out of the cases below.
+			Spec: corev1.PodSpec{NodeName: node, Containers: []corev1.Container{{Name: "c", Image: "nginx",
+				Resources: corev1.ResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("10m")}}}}},
 		}
 	}
 	expectRefused(t, "a tenant names a node", func() error { return tenant.Create(ctx, pod("pinned", "vap-node")) })

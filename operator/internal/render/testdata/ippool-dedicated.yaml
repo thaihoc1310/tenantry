@@ -17,4 +17,4 @@ spec:
   ipipMode: Never
   natOutgoing: true
   nodeSelector: workspaces.tenantry.io/ws-01jwat == 'true'
-  vxlanMode: CrossSubnet
+  vxlanMode: Always
