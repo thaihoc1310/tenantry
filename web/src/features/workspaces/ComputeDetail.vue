@@ -40,13 +40,13 @@ const node = computed(() => nodes.data.value?.find((n) => n.id === props.ws.comp
     </KeyValues>
     <div v-if="pool" class="t-meters two">
       <QuotaMeter
-        :label="`CPU reserved on ${pool.id}, all tenants`"
+        :label="`CPU reserved on ${pool.id}, all Workspaces`"
         :used="cores(pool.capacity.allocated.cpu)"
         :total="cores(pool.capacity.ceiling.cpu)"
         unit="cores"
       />
       <QuotaMeter
-        :label="`Memory reserved on ${pool.id}, all tenants`"
+        :label="`Memory reserved on ${pool.id}, all Workspaces`"
         :used="gib(pool.capacity.allocated.memory)"
         :total="gib(pool.capacity.ceiling.memory)"
         unit="Gi"

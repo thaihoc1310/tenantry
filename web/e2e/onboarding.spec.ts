@@ -16,7 +16,7 @@ import {
 
 cleanupAfterAll()
 
-test('a newcomer gets an approved Organization', async ({ browser }) => {
+test('a newcomer gets an approved Tenant', async ({ browser }) => {
   const { page, who } = await signUp(browser)
   const slug = await requestOrganization(page, `E2E ${who.username}`)
   cleanUpOrganization(browser, await orgIdOf(page, slug), slug)
@@ -30,7 +30,7 @@ test('a newcomer gets an approved Organization', async ({ browser }) => {
 
   await page.getByRole('button', { name: 'Check again' }).click()
   await expect(page).toHaveURL(new RegExp(`/orgs/${slug}$`))
-  await expect(page.getByText('Your Organization was approved')).toBeVisible()
+  await expect(page.getByText('Your Tenant was approved')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Quota on cluster-a' })).toBeVisible()
   await expect(page.locator('.t-meter', { hasText: 'Shared CPU requests' })).toContainText('0 of 2 cores')
   await expect(page.locator('.t-kv')).toContainText('1 of 20')
@@ -85,10 +85,10 @@ test('the session outlives the access token', async ({ browser }) => {
   test.skip(!process.env.E2E_SLOW, 'set E2E_SLOW=1 to wait out an access token')
   test.setTimeout(8 * 60_000)
   const { page } = await signUp(browser)
-  await expect(page.getByRole('heading', { name: 'Request an Organization' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Request a Tenant' })).toBeVisible()
   await page.waitForTimeout(5 * 60_000 + 20_000)
   await page.reload()
-  await expect(page.getByRole('heading', { name: 'Request an Organization' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Request a Tenant' })).toBeVisible()
   const status = await page.evaluate(async () => (await fetch('/api/v1/me')).status)
   expect(status).toBe(200)
 })

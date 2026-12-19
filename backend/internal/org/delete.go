@@ -14,7 +14,7 @@ import (
 	"github.com/thaihoc1310/tenantry/backend/internal/store"
 )
 
-var ErrOwnerOnly = apperr.New(apperr.Forbidden, "only the OrgOwner can delete the organization")
+var ErrOwnerOnly = apperr.New(apperr.Forbidden, "only the Tenant Owner can delete the tenant")
 
 // Delete deletes an Active organization (OrgOwner; 04-state-machines §11).
 // Not while it has a Workspace row (a Deleted one waiting for its CIDR's
@@ -139,7 +139,7 @@ func notEmpty(left store.OrganizationLeftoversRow, until *time.Time) error {
 	}
 	return &apperr.Error{
 		Code:    apperr.OrganizationNotEmpty,
-		Message: "the organization is not empty yet: " + strings.Join(todo, "; "),
+		Message: "the tenant is not empty yet: " + strings.Join(todo, "; "),
 		Details: details,
 	}
 }

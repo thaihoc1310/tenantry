@@ -95,7 +95,7 @@ async function remove() {
     <template v-else>
       <PageHeader
         :title="o.displayName"
-        :crumbs="[{ label: 'Organizations', to: '/admin/organizations' }, { label: o.displayName }]"
+        :crumbs="[{ label: 'Tenants', to: '/admin/organizations' }, { label: o.displayName }]"
       >
         <template #tags
           ><code>{{ o.slug }}</code
@@ -103,7 +103,7 @@ async function remove() {
         /></template>
       </PageHeader>
 
-      <TPanel title="Organization">
+      <TPanel title="Tenant">
         <KeyValues
           :items="[
             ['Owner', o.owner.email ?? o.owner.displayName],
@@ -239,25 +239,21 @@ async function remove() {
               >
             </li>
           </ul>
-          <EmptyState
-            v-else
-            title="No dedicated node"
-            description="Give this Organization a node on the Clusters page."
-          />
+          <EmptyState v-else title="No dedicated node" description="Give this Tenant a node on the Clusters page." />
         </TPanel>
 
-        <TPanel title="Delete this Organization" note="cannot be undone">
+        <TPanel title="Delete this Tenant" note="cannot be undone">
           <p class="muted">
-            For an Organization its owner cannot delete. It must be empty: no Workspace, none whose address block is
-            still in quarantine, and no dedicated node. Its grants go, open invitations end and its groups leave the
-            login system; the slug can be requested again.
+            For a Tenant its owner cannot delete. It must be empty: no Workspace, none whose address block is still in
+            quarantine, and no dedicated node. Its grants go, open invitations end and its groups leave the login
+            system; the slug can be requested again.
           </p>
           <el-form label-position="top" @submit.prevent="remove">
             <el-form-item :label="`Type ${o.slug} to confirm`" for="org-del-confirm">
               <el-input id="org-del-confirm" v-model="confirmSlug" style="max-width: 320px" />
             </el-form-item>
             <el-button type="danger" :disabled="confirmSlug !== o.slug" :loading="del.isPending.value" @click="remove"
-              >Delete Organization</el-button
+              >Delete Tenant</el-button
             >
           </el-form>
         </TPanel>

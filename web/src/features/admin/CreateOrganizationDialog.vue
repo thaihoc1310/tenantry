@@ -89,9 +89,9 @@ async function submit() {
 </script>
 
 <template>
-  <el-dialog v-model="open" title="Create Organization" width="900px">
+  <el-dialog v-model="open" title="Create Tenant" width="900px">
     <p class="muted" style="margin-bottom: 14px">
-      For a customer you set up yourself. The Organization is active right away, with no request to review.
+      For a customer you set up yourself. The Tenant is active right away, with no request to review.
     </p>
     <el-form label-position="top" @submit.prevent="submit">
       <div class="t-grid-form">
@@ -153,7 +153,7 @@ async function submit() {
         :loading="create.isPending.value"
         :disabled="!form.name.trim() || !form.slug || !form.owner"
         @click="submit"
-        >Create Organization</el-button
+        >Create Tenant</el-button
       >
     </template>
   </el-dialog>

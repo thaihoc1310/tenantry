@@ -196,7 +196,7 @@ describe('server refusals', () => {
     })
     expect(fromError(quota)).toEqual([
       'resources.requestsCpu',
-      "Only 0.5 cores left in the Organization's grant. Lower this, or ask a Platform Admin for more. (CLUSTER_GRANT_QUOTA_EXCEEDED)",
+      "Only 0.5 cores left in the Tenant's grant. Lower this, or ask a Platform Admin for more. (CLUSTER_GRANT_QUOTA_EXCEEDED)",
     ])
     const node = new ApiError(409, 'DEDICATED_NODE_INSUFFICIENT_CAPACITY', 'x', '', '', {
       node: 'wk3',

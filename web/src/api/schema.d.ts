@@ -2028,8 +2028,14 @@ export interface components {
             };
             /** @description Its Pods the scheduler cannot place (PodScheduled False, reason Unschedulable), as the controller last reported. */
             unschedulablePods: number;
+            /** @description Its Services with a TCP port, by name, as the controller last reported (at most 50); what a Route can send traffic to. */
+            services: components["schemas"]["NamespaceService"][];
             /** Format: date-time */
             createdAt: string;
+        };
+        NamespaceService: {
+            name: string;
+            ports: number[];
         };
         WorkspaceNamespaceList: {
             items: components["schemas"]["WorkspaceNamespace"][];

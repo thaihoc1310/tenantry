@@ -39,11 +39,11 @@ var (
 	ErrInvitationNotFound = apperr.New(apperr.NotFound, "invitation not found")
 	ErrEmailMismatch      = apperr.New(apperr.InvitationEmailMismatch,
 		"this invitation is for another email address; log in with the address it was sent to")
-	ErrAlreadyMember  = apperr.New(apperr.Conflict, "this person is already a member of the organization")
+	ErrAlreadyMember  = apperr.New(apperr.Conflict, "this person is already a member of the tenant")
 	ErrInvitationDone = apperr.New(apperr.Conflict, "the invitation was already accepted or has expired")
 	ErrMembersFull    = &apperr.Error{
 		Code:    apperr.EntitlementExceeded,
-		Message: "the organization has as many members as its entitlement allows",
+		Message: "the tenant has as many members as its entitlement allows",
 		Details: map[string]any{"limit": "maxMembers"},
 	}
 )
@@ -110,7 +110,7 @@ func (s *Service) Invite(ctx context.Context, userID, idOrSlug string, r InviteR
 				return err
 			}
 			if int(n) != len(groups) {
-				return apperr.Invalid("groupIds", "must be groups of this organization")
+				return apperr.Invalid("groupIds", "must be groups of this tenant")
 			}
 		}
 		replaced, err := q.RevokePendingInvitationsFor(ctx, store.RevokePendingInvitationsForParams{OrgID: o.ID, Email: email})

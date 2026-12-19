@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { roleLabel } from '@/i18n/roles'
 // Top bar, menu, content (docs/design/mockups: AppShell). The menu lists the
 // screens that exist; more join it milestone by milestone (Workspaces,
 // Clusters and Audit with M5–M6).
@@ -47,7 +48,7 @@ const orgNav = computed(() => {
 
 // The Platform Admin menu (mockups: AppShell); Platform health comes later.
 const adminNav = [
-  ['organizations', 'Organizations', '/admin/organizations', 'OfficeBuilding'],
+  ['organizations', 'Tenants', '/admin/organizations', 'OfficeBuilding'],
   ['clusters', 'Clusters', '/admin/clusters', 'Cpu'],
   ['policy', 'Onboarding policy', '/admin/onboarding-policy', 'DocumentChecked'],
   ['grants', 'Grants', '/admin/grants', 'Coin'],
@@ -84,16 +85,16 @@ async function signOut() {
       <template v-if="area === 'org' && current">
         <span class="t-top-sep" aria-hidden="true"></span>
         <el-dropdown trigger="click">
-          <button class="t-switch" type="button" :aria-label="'Switch Organization, current: ' + current.displayName">
+          <button class="t-switch" type="button" :aria-label="'Switch Tenant, current: ' + current.displayName">
             {{ current.displayName }} <el-icon><ArrowDown /></el-icon>
           </button>
           <template #dropdown>
             <el-dropdown-menu>
               <el-dropdown-item v-for="o in activeOrgs" :key="o.id" @click="router.push(`/orgs/${o.slug}`)">
                 <component :is="o.slug === current.slug ? 'strong' : 'span'">{{ o.displayName }}</component
-                >&nbsp;<span class="muted">{{ o.myRole }}</span>
+                >&nbsp;<span class="muted">{{ roleLabel(o.myRole ?? '') }}</span>
               </el-dropdown-item>
-              <el-dropdown-item divided @click="router.push('/request')">Request another Organization</el-dropdown-item>
+              <el-dropdown-item divided @click="router.push('/request')">Request another Tenant</el-dropdown-item>
             </el-dropdown-menu>
           </template>
         </el-dropdown>
@@ -125,8 +126,8 @@ async function signOut() {
     <div v-else class="t-body">
       <aside class="t-side">
         <div class="t-side-in">
-          <div class="t-side-label">{{ area === 'admin' ? 'Platform' : 'Organization' }}</div>
-          <nav class="t-nav" :aria-label="area === 'admin' ? 'Platform Admin' : 'Organization'">
+          <div class="t-side-label">{{ area === 'admin' ? 'Platform' : 'Tenant' }}</div>
+          <nav class="t-nav" :aria-label="area === 'admin' ? 'Platform Admin' : 'Tenant'">
             <template v-if="area === 'org'">
               <RouterLink
                 v-for="[key, label, path, icon] in orgNav"

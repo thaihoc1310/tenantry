@@ -41,7 +41,7 @@ const every: [keyof GrantModel, string, string][] = [
 <template>
   <el-form label-position="top" class="t-stack" style="gap: 24px" @submit.prevent>
     <section v-if="limits" class="t-section">
-      <h3>Organization, every cluster</h3>
+      <h3>Tenant, every cluster</h3>
       <div class="t-fields">
         <el-form-item v-for="f in limitFields" :key="f[0]" :label="f[1]" :for="idp + '-' + f[0]">
           <NumField
@@ -85,7 +85,7 @@ const every: [keyof GrantModel, string, string][] = [
         </el-form-item>
       </div>
       <template v-if="g.pool">
-        <p class="t-field-note">Shared quota: the total that this Organization's Workspaces may reserve on the pool.</p>
+        <p class="t-field-note">Shared quota: the total that this Tenant's Workspaces may reserve on the pool.</p>
         <ResourceGrid v-model="g" :idp="idp" :errors="errors" :notes="notes" />
         <div class="t-fields">
           <el-form-item label="Pods" :for="idp + '-pods'">
@@ -99,8 +99,8 @@ const every: [keyof GrantModel, string, string][] = [
     <section class="t-section">
       <h3>Workspaces on dedicated nodes</h3>
       <p class="t-explain">
-        No quota to set. A dedicated node belongs to the Organization, so its Workspaces are limited by the size of the
-        node only. This Organization can use dedicated nodes as soon as you give it one.
+        No quota to set. A dedicated node belongs to the Tenant, so its Workspaces are limited by the size of the node
+        only. This Tenant can use dedicated nodes as soon as you give it one.
       </p>
     </section>
     <section class="t-section">

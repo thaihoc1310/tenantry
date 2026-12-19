@@ -25,17 +25,11 @@ const open = (row: (typeof rows.value)[number]) =>
   <AppShell area="admin" active="grants">
     <PageHeader
       title="Grants"
-      description="What each Organization may reserve on each cluster. A grant is created when an Organization is approved."
+      description="What each Tenant may reserve on each cluster. A grant is created when a Tenant is approved."
     />
     <TPanel flush>
       <div class="t-row" style="padding: 12px 20px; border-bottom: 1px solid var(--t-line-soft)">
-        <el-input
-          v-model="q"
-          placeholder="Find an Organization"
-          clearable
-          style="width: 260px"
-          aria-label="Find an Organization"
-        />
+        <el-input v-model="q" placeholder="Find a Tenant" clearable style="width: 260px" aria-label="Find a Tenant" />
       </div>
       <ErrorState v-if="grants.isError.value" :error="grants.error.value" @retry="grants.refetch()" />
       <div v-else class="t-tablewrap">
@@ -45,10 +39,10 @@ const open = (row: (typeof rows.value)[number]) =>
           :data="rows"
           style="width: 100%"
           row-class-name="t-clickable"
-          empty-text="No grant yet. Approve an Organization to create its first grant."
+          empty-text="No grant yet. Approve a Tenant to create its first grant."
           @row-click="open"
         >
-          <el-table-column label="Organization" min-width="160">
+          <el-table-column label="Tenant" min-width="160">
             <template #default="{ row }"
               ><strong>{{ row.organization.displayName }}</strong>
               <div class="mono muted">{{ row.organization.slug }}</div></template

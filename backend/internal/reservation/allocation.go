@@ -89,7 +89,7 @@ func NotBelow(g GrantSpec, holds Allocation) error {
 		if d.limit < d.holds {
 			return &apperr.Error{
 				Code: apperr.ClusterGrantBelowAllocation,
-				Message: fmt.Sprintf("%s cannot go below %s, what the organization's Workspaces hold; they must shrink first",
+				Message: fmt.Sprintf("%s cannot go below %s, what the tenant's Workspaces hold; they must shrink first",
 					d.resource, d.format(d.holds)),
 				Details: map[string]any{"resource": d.resource, "minimum": d.format(d.holds), "requested": d.format(d.limit)},
 			}

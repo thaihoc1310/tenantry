@@ -57,14 +57,14 @@ function meters(g: Schemas['GrantUsage']): Meter[] {
     <TPanel v-else-if="!manages">
       <EmptyState
         title="Only the owner and admins see the clusters"
-        description="What a Platform Admin has granted the Organization is shown to its OrgOwner and OrgAdmins."
+        description="What a Platform Admin has granted the Tenant is shown to its Tenant Owner and Tenant Admins."
       />
     </TPanel>
 
     <template v-else>
       <PageHeader
         title="Clusters"
-        description="What a Platform Admin has granted this Organization. Only an Admin can change these numbers."
+        description="What a Platform Admin has granted this Tenant. Only an Admin can change these numbers."
       />
       <ErrorState v-if="clusters.isError.value" :error="clusters.error.value" @retry="clusters.refetch()" />
       <el-skeleton v-else-if="clusters.isPending.value" :rows="6" animated />

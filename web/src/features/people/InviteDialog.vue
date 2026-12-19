@@ -70,13 +70,13 @@ async function submit() {
         />
         <div class="t-field-note">They must log in with exactly this address, and it must be verified.</div>
       </el-form-item>
-      <el-form-item label="Organization role" for="inv-role">
+      <el-form-item label="Tenant role" for="inv-role">
         <el-radio-group id="inv-role" v-model="form.role">
-          <el-radio value="OrgMember">OrgMember</el-radio>
-          <el-radio value="OrgAdmin">OrgAdmin</el-radio>
+          <el-radio value="OrgMember">Member</el-radio>
+          <el-radio value="OrgAdmin">Tenant Admin</el-radio>
         </el-radio-group>
         <div class="t-field-note">
-          OrgAdmin can manage members, groups and Workspaces. OrgMember only sees what their groups can reach.
+          Tenant Admin can manage members, groups and Workspaces. Member only sees what their groups can reach.
         </div>
       </el-form-item>
       <el-form-item label="Add to groups (optional)" for="inv-groups">

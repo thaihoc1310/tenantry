@@ -134,8 +134,13 @@ func (r *PlatformWorkspaceReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		return ctrl.Result{}, err
 	}
 	ws.Status.Scheduling = scheduling
+	services, err := subreconciler.Services(ctx, r.Client, existing)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
 	for i := range ws.Status.Namespaces {
 		ws.Status.Namespaces[i].UnschedulablePods = unschedulable[ws.Status.Namespaces[i].Name]
+		ws.Status.Namespaces[i].Services = services[ws.Status.Namespaces[i].Name]
 	}
 
 	ws.Status.CapsuleTenantRef = ""

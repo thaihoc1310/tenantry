@@ -116,8 +116,8 @@ async function checkAgain() {
 
     <template v-else-if="state === 'form'">
       <PageHeader
-        title="Request an Organization"
-        description="An Organization owns your Workspaces, members and quota. A Platform Admin reviews each request and sets the starting quota."
+        title="Request a Tenant"
+        description="A Tenant owns your Workspaces, members and quota. A Platform Admin reviews each request and sets the starting quota."
       />
       <TPanel>
         <el-form label-position="top" @submit.prevent="send">
@@ -166,7 +166,7 @@ async function checkAgain() {
           </div>
         </el-form>
       </TPanel>
-      <TPanel title="Joining an existing Organization?">
+      <TPanel title="Joining an existing Tenant?">
         <p class="muted">
           Ask its owner for an invitation link, then open the link while logged in as
           <strong>{{ me.data.value?.email ?? me.data.value?.displayName }}</strong
@@ -198,8 +198,7 @@ async function checkAgain() {
         <div class="t-stack">
           <p>
             A Platform Admin reads the request and decides the starting quota. When it is approved, this page becomes
-            the Overview of your Organization. If it is rejected, the reason appears here and you can send a new
-            request.
+            the Overview of your Tenant. If it is rejected, the reason appears here and you can send a new request.
           </p>
           <div class="t-row t-between">
             <span class="muted small">You can have one open request at a time.</span>

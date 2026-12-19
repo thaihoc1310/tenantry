@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { roleLabel } from '@/i18n/roles'
 // Members and open invitations of an Organization (docs/design/mockups:
 // Members), for its OrgOwner and OrgAdmins (PRODUCT-PLAN §16.2).
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -92,7 +93,7 @@ async function revokeInvitation(id: string, email: string) {
     <TPanel v-else-if="!manages">
       <EmptyState
         title="Only the owner and admins manage members"
-        description="Ask an OrgOwner or OrgAdmin of this Organization to invite someone or change a role."
+        description="Ask a Tenant Owner or Tenant Admin of this Tenant to invite someone or change a role."
       />
     </TPanel>
 
@@ -101,7 +102,7 @@ async function revokeInvitation(id: string, email: string) {
         <template #actions>
           <el-tooltip
             :disabled="!full"
-            content="The Organization has as many members as it may. Remove a member or ask a Platform Admin for a higher limit."
+            content="The Tenant has as many members as it may. Remove a member or ask a Platform Admin for a higher limit."
             placement="bottom-end"
           >
             <span
@@ -131,9 +132,9 @@ async function revokeInvitation(id: string, email: string) {
                 <div class="muted">{{ row.email }}</div>
               </template>
             </el-table-column>
-            <el-table-column label="Organization role" width="200">
+            <el-table-column label="Tenant role" width="200">
               <template #default="{ row }">
-                <span v-if="row.role === 'OrgOwner'">OrgOwner</span>
+                <span v-if="row.role === 'OrgOwner'">{{ roleLabel('OrgOwner') }}</span>
                 <el-select
                   v-else
                   :model-value="row.role"
@@ -143,8 +144,8 @@ async function revokeInvitation(id: string, email: string) {
                   :disabled="setRole.isPending.value"
                   @update:model-value="(r: InvitationRole) => changeRole(row, r)"
                 >
-                  <el-option value="OrgAdmin" label="OrgAdmin" />
-                  <el-option value="OrgMember" label="OrgMember" />
+                  <el-option value="OrgAdmin" label="Tenant Admin" />
+                  <el-option value="OrgMember" label="Member" />
                 </el-select>
               </template>
             </el-table-column>
@@ -170,7 +171,7 @@ async function revokeInvitation(id: string, email: string) {
                 >
                 <el-tooltip
                   v-else-if="row.userId === me.data.value?.id"
-                  content="To leave the Organization yourself, use Settings."
+                  content="To leave the Tenant yourself, use Settings."
                   ><span><el-button link disabled>Remove</el-button></span></el-tooltip
                 >
                 <el-button v-else link type="danger" @click="removeMember(row)">Remove</el-button>

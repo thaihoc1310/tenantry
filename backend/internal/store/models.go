@@ -363,6 +363,7 @@ type WorkspaceNamespace struct {
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
 	UnschedulablePods int32
+	Services          []byte
 }
 
 type WorkspaceNodeReservation struct {

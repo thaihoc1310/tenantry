@@ -66,7 +66,7 @@ async function doApprove() {
   failure.value = undefined
   try {
     await approve.mutateAsync({ orgId: props.orgId, approval: toApproval(grant.value) })
-    ElMessage.success(`${req.value?.displayName ?? 'The Organization'} is active.`)
+    ElMessage.success(`${req.value?.displayName ?? 'The Tenant'} is active.`)
     router.push({ path: '/admin/organizations', query: { tab: 'active' } })
   } catch (err) {
     explain(err)
@@ -97,9 +97,7 @@ const by = computed(() => req.value?.owner.email ?? req.value?.owner.displayName
         description="It was approved or rejected already, or the link is wrong."
       >
         <template #actions
-          ><el-button type="primary" @click="router.push('/admin/organizations')"
-            >Back to Organizations</el-button
-          ></template
+          ><el-button type="primary" @click="router.push('/admin/organizations')">Back to Tenants</el-button></template
         >
       </EmptyState>
     </TPanel>
@@ -107,7 +105,7 @@ const by = computed(() => req.value?.owner.email ?? req.value?.owner.displayName
     <template v-else>
       <PageHeader
         :title="req.displayName"
-        :crumbs="[{ label: 'Organizations', to: '/admin/organizations' }, { label: 'Review request' }]"
+        :crumbs="[{ label: 'Tenants', to: '/admin/organizations' }, { label: 'Review request' }]"
       >
         <template #tags
           ><code>{{ req.slug }}</code
@@ -125,7 +123,7 @@ const by = computed(() => req.value?.owner.email ?? req.value?.owner.displayName
         >
           <template #v0
             >{{ by }} <StatusTag tone="ok" label="Email verified" />
-            <span class="muted small">becomes OrgOwner</span></template
+            <span class="muted small">becomes Tenant Owner</span></template
           >
         </KeyValues>
       </TPanel>
@@ -156,9 +154,9 @@ const by = computed(() => req.value?.owner.email ?? req.value?.owner.displayName
           />
           <GrantForm v-model="grant" :errors="errors" :options="options" idp="rv" />
           <p class="t-explain">
-            Approving creates the Organization, this grant and the groups <code>admins</code>,
-            <code>developers</code> and <code>viewers</code>, with {{ by }} in <code>admins</code>. Later changes to the
-            onboarding policy do not change this grant.
+            Approving creates the Tenant, this grant and the groups <code>admins</code>, <code>developers</code> and
+            <code>viewers</code>, with {{ by }} in <code>admins</code>. Later changes to the onboarding policy do not
+            change this grant.
           </p>
           <div class="t-row t-between">
             <el-button type="danger" plain @click="rejecting = !rejecting">Reject…</el-button>

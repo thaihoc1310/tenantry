@@ -11,8 +11,8 @@ import (
 )
 
 const createObservedNamespace = `-- name: CreateObservedNamespace :exec
-INSERT INTO workspace_namespaces (id, workspace_id, cluster_id, name, source, state, usage_snapshot, unschedulable_pods)
-VALUES ($1, $2, $3, $4, $5, 'Active', $6, $7)
+INSERT INTO workspace_namespaces (id, workspace_id, cluster_id, name, source, state, usage_snapshot, unschedulable_pods, services)
+VALUES ($1, $2, $3, $4, $5, 'Active', $6, $7, $8)
 `
 
 type CreateObservedNamespaceParams struct {
@@ -23,6 +23,7 @@ type CreateObservedNamespaceParams struct {
 	Source            string
 	UsageSnapshot     []byte
 	UnschedulablePods int32
+	Services          []byte
 }
 
 // A Namespace the controller found that the portal did not ask for (kubectl, Headlamp).
@@ -35,6 +36,7 @@ func (q *Queries) CreateObservedNamespace(ctx context.Context, arg CreateObserve
 		arg.Source,
 		arg.UsageSnapshot,
 		arg.UnschedulablePods,
+		arg.Services,
 	)
 	return err
 }
@@ -59,14 +61,16 @@ func (q *Queries) ForgetNodesNotIn(ctx context.Context, arg ForgetNodesNotInPara
 
 const recordNamespace = `-- name: RecordNamespace :exec
 UPDATE workspace_namespaces
-SET state = $1, usage_snapshot = $2, unschedulable_pods = $3, updated_at = now()
-WHERE id = $4
+SET state = $1, usage_snapshot = $2, unschedulable_pods = $3, services = $4,
+    updated_at = now()
+WHERE id = $5
 `
 
 type RecordNamespaceParams struct {
 	State             string
 	UsageSnapshot     []byte
 	UnschedulablePods int32
+	Services          []byte
 	ID                string
 }
 
@@ -75,6 +79,7 @@ func (q *Queries) RecordNamespace(ctx context.Context, arg RecordNamespaceParams
 		arg.State,
 		arg.UsageSnapshot,
 		arg.UnschedulablePods,
+		arg.Services,
 		arg.ID,
 	)
 	return err

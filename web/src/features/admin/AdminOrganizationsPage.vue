@@ -33,14 +33,14 @@ const creating = ref(false)
 
 <template>
   <AppShell area="admin" active="organizations">
-    <PageHeader title="Organizations">
+    <PageHeader title="Tenants">
       <template #actions
         ><el-button @click="creating = true"
-          ><el-icon><Plus /></el-icon>&nbsp;Create Organization</el-button
+          ><el-icon><Plus /></el-icon>&nbsp;Create Tenant</el-button
         ></template
       >
     </PageHeader>
-    <nav class="t-tabs" aria-label="Organizations by status">
+    <nav class="t-tabs" aria-label="Tenants by status">
       <RouterLink
         v-for="t in tabs"
         :key="t[0]"
@@ -57,7 +57,7 @@ const creating = ref(false)
       <template v-else-if="tab[0] === 'pending'">
         <div v-if="list.items.value.length" class="t-tablewrap">
           <el-table scrollbar-always-on :data="list.items.value" style="width: 100%">
-            <el-table-column label="Organization" min-width="160">
+            <el-table-column label="Tenant" min-width="160">
               <template #default="{ row }"
                 ><strong>{{ row.displayName }}</strong>
                 <div class="mono muted">{{ row.slug }}</div></template
@@ -86,18 +86,13 @@ const creating = ref(false)
             </el-table-column>
           </el-table>
         </div>
-        <EmptyState
-          v-else
-          center
-          title="Nothing to review"
-          description="New requests for an Organization appear here."
-        />
+        <EmptyState v-else center title="Nothing to review" description="New requests for a Tenant appear here." />
       </template>
 
       <template v-else-if="tab[0] === 'active'">
         <div v-if="list.items.value.length" class="t-tablewrap">
           <el-table scrollbar-always-on :data="list.items.value" style="width: 100%">
-            <el-table-column label="Organization" min-width="160">
+            <el-table-column label="Tenant" min-width="160">
               <template #default="{ row }"
                 ><strong>{{ row.displayName }}</strong>
                 <div class="mono muted">{{ row.slug }}</div></template
@@ -123,13 +118,13 @@ const creating = ref(false)
             </el-table-column>
           </el-table>
         </div>
-        <EmptyState v-else center title="No active Organizations" description="Approved Organizations appear here." />
+        <EmptyState v-else center title="No active Tenants" description="Approved Tenants appear here." />
       </template>
 
       <template v-else>
         <div v-if="list.items.value.length" class="t-tablewrap">
           <el-table scrollbar-always-on :data="list.items.value" style="width: 100%">
-            <el-table-column label="Organization" min-width="150">
+            <el-table-column label="Tenant" min-width="150">
               <template #default="{ row }"
                 ><strong>{{ row.displayName }}</strong>
                 <div class="mono muted">{{ row.slug }} (released)</div></template

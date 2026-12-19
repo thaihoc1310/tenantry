@@ -172,7 +172,7 @@ export function localErrors(f: WizardForm, orgSlug: string): Errors {
   if (!f.name.trim()) e.displayName = 'Give the Workspace a name.'
   if (f.slug.length < 2 || f.slug.length > 20 || !slugPattern.test(f.slug))
     e.slug = 'Use 2 to 20 lowercase letters, digits or single hyphens, starting with a letter.'
-  if (!f.clusterId) e.clusterId = 'No Ready cluster is granted to the Organization.'
+  if (!f.clusterId) e.clusterId = 'No Ready cluster is granted to the Tenant.'
   else if (f.mode === 'Shared' && !f.sharedPoolId) e['compute.sharedPoolId'] = 'The grant lists no shared pool.'
   else if (f.mode === 'Dedicated' && !f.nodeGrantId) e['compute.dedicatedNodeGrantId'] = 'Choose a node.'
   if (!(f.rcpu > 0)) e['resources.requestsCpu'] = 'Ask for some CPU.'
@@ -232,7 +232,7 @@ export function fromError(err: ApiError): [string, string] {
   const field = err.field || (resource ? byResource : (byCode[code] ?? ''))
   let words: string
   if (code === 'CLUSTER_GRANT_QUOTA_EXCEEDED' && resource) {
-    words = `Only ${left(resource, d.limit, d.allocated)} left in the Organization's grant. Lower this, or ask a Platform Admin for more.`
+    words = `Only ${left(resource, d.limit, d.allocated)} left in the Tenant's grant. Lower this, or ask a Platform Admin for more.`
   } else if (code === 'COMPUTE_POOL_CAPACITY_EXCEEDED' && resource) {
     words = `Only ${left(resource, d.limit, d.allocated)} left in the shared pool.`
   } else if (code === 'DEDICATED_NODE_INSUFFICIENT_CAPACITY' && resource) {

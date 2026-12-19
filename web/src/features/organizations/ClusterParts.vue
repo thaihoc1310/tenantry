@@ -25,25 +25,20 @@ const nets = useOrgNetworkPools(
 </script>
 
 <template>
-  <TPanel
-    v-for="p in pools.data.value ?? []"
-    :key="p.id"
-    title="Shared pool"
-    note="nodes shared with other Organizations"
-  >
+  <TPanel v-for="p in pools.data.value ?? []" :key="p.id" title="Shared pool" note="nodes shared with other Tenants">
     <div class="t-row t-between" style="margin-bottom: 16px">
       <code>{{ p.id }}</code
       ><span class="muted small">{{ p.nodeCount }} node{{ p.nodeCount === 1 ? '' : 's' }}</span>
     </div>
     <div class="t-meters two">
       <QuotaMeter
-        label="CPU reserved, all tenants"
+        label="CPU reserved, all Workspaces"
         :used="cores(p.capacity.allocated.cpu)"
         :total="cores(p.capacity.ceiling.cpu)"
         unit="cores"
       />
       <QuotaMeter
-        label="Memory reserved, all tenants"
+        label="Memory reserved, all Workspaces"
         :used="gib(p.capacity.allocated.memory)"
         :total="gib(p.capacity.ceiling.memory)"
         unit="Gi"
@@ -51,7 +46,7 @@ const nets = useOrgNetworkPools(
     </div>
   </TPanel>
 
-  <TPanel title="Dedicated nodes" note="only your Organization runs Pods here" flush>
+  <TPanel title="Dedicated nodes" note="only your Tenant runs Pods here" flush>
     <div v-if="nodes.data.value?.length" class="t-tablewrap">
       <el-table scrollbar-always-on :data="nodes.data.value" style="width: 100%">
         <el-table-column label="Node" width="160"
@@ -86,7 +81,7 @@ const nets = useOrgNetworkPools(
     <EmptyState
       v-else
       title="No dedicated node"
-      description="Nodes a Platform Admin gives this Organization appear here, with the capacity left on each."
+      description="Nodes a Platform Admin gives this Tenant appear here, with the capacity left on each."
     />
   </TPanel>
 

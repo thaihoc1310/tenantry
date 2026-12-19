@@ -42,7 +42,7 @@ async function submit() {
 </script>
 
 <template>
-  <el-dialog v-model="open" title="Give a node to an Organization" width="600px">
+  <el-dialog v-model="open" title="Give a node to a Tenant" width="600px">
     <el-form label-position="top" @submit.prevent="submit">
       <div class="t-grid-form">
         <el-form-item label="Node" for="ng-node">
@@ -64,14 +64,14 @@ async function submit() {
             Only free nodes are listed. To use a node of a shared pool, take it out of the pool first.
           </div>
         </el-form-item>
-        <el-form-item label="Organization" for="ng-org">
+        <el-form-item label="Tenant" for="ng-org">
           <el-select
             id="ng-org"
             v-model="form.orgId"
             filterable
             style="width: 100%"
             placeholder="With a grant on this cluster"
-            no-data-text="No Organization has a grant on this cluster"
+            no-data-text="No Tenant has a grant on this cluster"
           >
             <el-option v-for="o in orgs" :key="o.id" :value="o.id" :label="`${o.displayName} (${o.slug})`" />
           </el-select>
@@ -88,12 +88,12 @@ async function submit() {
         <el-form-item label="Pods" for="ng-pods"><NumField id="ng-pods" v-model="form.pods" /></el-form-item>
       </div>
       <p v-if="chosen" class="t-field-note num">
-        The Organization's Workspaces may reserve {{ Math.max(0, cores(chosen.allocatable.cpu) - form.cpu) }} cores and
+        The Tenant's Workspaces may reserve {{ Math.max(0, cores(chosen.allocatable.cpu) - form.cpu) }} cores and
         {{ Math.max(0, Math.round((gib(chosen.allocatable.memory) - form.memory) * 10) / 10) }} Gi on it.
       </p>
       <p class="t-explain">
-        The node is checked for Pods of other tenants before it gets the label and taint that keep it for this
-        Organization. Until then it shows as Not ready.
+        The node is checked for Pods of other Workspaces before it gets the label and taint that keep it for this
+        Tenant. Until then it shows as Not ready.
       </p>
     </el-form>
     <template #footer>

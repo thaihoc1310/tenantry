@@ -49,7 +49,7 @@ async function remove(userId: string, name: string) {
         <el-select
           v-model="pick"
           filterable
-          placeholder="Choose a member of the Organization"
+          placeholder="Choose a member of the Tenant"
           style="flex: 1"
           aria-label="Member to add"
           :no-data-text="'Every member is in this group already.'"

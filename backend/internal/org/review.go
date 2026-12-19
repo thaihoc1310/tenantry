@@ -32,8 +32,8 @@ const (
 var DefaultGroups = []string{"admins", "developers", "viewers"}
 
 var (
-	ErrNoSuchOrg  = apperr.New(apperr.NotFound, "organization not found")
-	ErrNotPending = apperr.New(apperr.Conflict, "the organization request was already reviewed")
+	ErrNoSuchOrg  = apperr.New(apperr.NotFound, "tenant not found")
+	ErrNotPending = apperr.New(apperr.Conflict, "the tenant request was already reviewed")
 )
 
 // Entitlement holds the limits that do not depend on a cluster (PRODUCT-PLAN §5.1).

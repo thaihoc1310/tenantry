@@ -28,13 +28,13 @@ const maxGroupName = 63
 
 var (
 	ErrNoSuchGroup   = apperr.New(apperr.NotFound, "group not found")
-	ErrGroupNameUsed = &apperr.Error{Code: apperr.Conflict, Message: "the organization already has a group with this name", Details: map[string]any{"field": "name"}}
+	ErrGroupNameUsed = &apperr.Error{Code: apperr.Conflict, Message: "the tenant already has a group with this name", Details: map[string]any{"field": "name"}}
 	ErrGroupsFull    = &apperr.Error{
 		Code:    apperr.EntitlementExceeded,
-		Message: "the organization has as many groups as its entitlement allows (the three default groups count)",
+		Message: "the tenant has as many groups as its entitlement allows (the three default groups count)",
 		Details: map[string]any{"limit": "maxGroups"},
 	}
-	ErrNotOrgMember = &apperr.Error{Code: apperr.Validation, Message: "userId: must be a member of the organization", Details: map[string]any{"field": "userId"}}
+	ErrNotOrgMember = &apperr.Error{Code: apperr.Validation, Message: "userId: must be a member of the tenant", Details: map[string]any{"field": "userId"}}
 )
 
 // Group is a live group with its live members.

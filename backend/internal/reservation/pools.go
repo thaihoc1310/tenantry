@@ -32,9 +32,9 @@ const (
 var (
 	ErrNoSuchPool  = apperr.New(apperr.NotFound, "pool not found")
 	ErrPoolIDTaken = &apperr.Error{Code: apperr.Conflict, Message: "a pool with this id exists (pool ids are unique across clusters)", Details: map[string]any{"field": "id"}}
-	ErrOrgGone     = apperr.New(apperr.NotFound, "organization not found")
-	ErrOrgInactive = apperr.New(apperr.OrgNotActive, "the organization is not approved yet")
-	ErrNoGrant     = apperr.New(apperr.NotFound, "the organization has no grant on this cluster")
+	ErrOrgGone     = apperr.New(apperr.NotFound, "tenant not found")
+	ErrOrgInactive = apperr.New(apperr.OrgNotActive, "the tenant is not approved yet")
+	ErrNoGrant     = apperr.New(apperr.NotFound, "the tenant has no grant on this cluster")
 )
 
 // SharedPool is what an Admin sets on a shared pool. RatioHundredths is the
@@ -283,7 +283,7 @@ func setPoolNodes(ctx context.Context, q *store.Queries, clusterID, poolID strin
 		case n.SharedPoolID != nil:
 			return apperr.Invalid("nodes", fmt.Sprintf("%s is in pool %s", name, *n.SharedPoolID))
 		case r.DedicatedOrgID != nil:
-			return apperr.Invalid("nodes", fmt.Sprintf("%s is dedicated to an organization", name))
+			return apperr.Invalid("nodes", fmt.Sprintf("%s is dedicated to a tenant", name))
 		case !n.Ready:
 			return apperr.Invalid("nodes", fmt.Sprintf("%s is not Ready", name))
 		}
@@ -430,7 +430,7 @@ func (s *Service) CreateNetworkPool(ctx context.Context, adminID, clusterID stri
 		if p.OrgID != "" {
 			o, err := q.LockOrganization(ctx, p.OrgID)
 			if errors.Is(err, pgx.ErrNoRows) || (err == nil && o.Status != "Active") {
-				return apperr.Invalid("organizationId", "no Active organization "+p.OrgID)
+				return apperr.Invalid("organizationId", "no Active tenant "+p.OrgID)
 			}
 			if err != nil {
 				return err
@@ -733,7 +733,7 @@ func (s *Service) SetDedicatedNodes(ctx context.Context, adminID, correlationID,
 			case node.SharedPoolID != nil:
 				return apperr.Invalid("nodes", fmt.Sprintf("%s is in pool %s: take it out of the pool first", n.Name, *node.SharedPoolID))
 			case k.DedicatedOrgID != nil:
-				return apperr.Invalid("nodes", fmt.Sprintf("%s is dedicated to another organization", n.Name))
+				return apperr.Invalid("nodes", fmt.Sprintf("%s is dedicated to another tenant", n.Name))
 			}
 			alloc := Capacity{CPUMilli: node.AllocatableCpuMilli, MemoryBytes: node.AllocatableMemoryBytes, Pods: int64(node.AllocatablePods)}
 			g, err := q.CreateDedicatedNodeGrant(ctx, store.CreateDedicatedNodeGrantParams{
@@ -759,7 +759,7 @@ func (s *Service) SetDedicatedNodes(ctx context.Context, adminID, correlationID,
 				}
 				if len(held) > 0 {
 					return &apperr.Error{Code: apperr.Conflict,
-						Message: fmt.Sprintf("Workspaces of the organization run on %s: they go before the node does", g.NodeName),
+						Message: fmt.Sprintf("Workspaces of the tenant run on %s: they go before the node does", g.NodeName),
 						Details: map[string]any{"node": g.NodeName, "workspaces": len(held)}}
 				}
 				if err := q.RevokeDedicatedNodeGrant(ctx, g.ID); err != nil {

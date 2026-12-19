@@ -15,7 +15,7 @@ import (
 var (
 	ErrNotReady  = apperr.New(apperr.WorkspaceNotReady, "the Workspace is busy with another change or not Ready; try again once it is")
 	ErrLastOwner = &apperr.Error{
-		Code: apperr.LastOwnerBinding, Message: "this group is the Workspace's last TenantOwner; give another group the role first",
+		Code: apperr.LastOwnerBinding, Message: "this group is the last Workspace Owner group; give another group the role first",
 	}
 	ErrNotAGroup = apperr.New(apperr.NotFound, "group not found")
 )

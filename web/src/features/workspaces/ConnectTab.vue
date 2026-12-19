@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { roleLabel } from '@/i18n/roles'
 // How to reach a Workspace (docs/design/mockups: Workspace, Connect): its
 // web console, and kubectl with a kubeconfig that holds no credential
 // (PRODUCT-PLAN §11.2). Access follows the user's groups: someone removed
@@ -14,8 +15,8 @@ const props = defineProps<{ ws: Workspace; manages: boolean; usable: boolean; wh
 const namespaces = useWorkspaceNamespaces(() => props.ws.id)
 const shown = computed(() => (namespaces.data.value ?? []).filter((n) => n.state === 'Active').slice(0, 3))
 const roles = computed(() => {
-  const r: string[] = [...(props.ws.myRoles ?? [])]
-  if (props.manages) r.push('manager of every Workspace, as owner or admin of the Organization')
+  const r: string[] = (props.ws.myRoles ?? []).map(roleLabel)
+  if (props.manages) r.push('manager of every Workspace, as owner or admin of the Tenant')
   return r.join(', ') || 'none'
 })
 </script>

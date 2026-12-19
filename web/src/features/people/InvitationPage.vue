@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { roleLabel } from '@/i18n/roles'
 // The invitation link (docs/design/mockups: Invitation): who invites you
 // where and as what, then accept. Only the verified email the invitation was
 // sent to can accept it (PRODUCT-PLAN §9.1). A visitor who is not logged in is
@@ -84,7 +85,7 @@ async function switchAccount() {
       <TPanel>
         <EmptyState
           :title="`You are already in ${p.orgName}`"
-          description="This invitation is for an Organization you are a member of; there is nothing to accept."
+          description="This invitation is for a Tenant you are a member of; there is nothing to accept."
         >
           <template #actions
             ><el-button type="primary" @click="router.replace(`/orgs/${p.orgSlug}`)"
@@ -117,7 +118,7 @@ async function switchAccount() {
     <template v-else>
       <PageHeader
         :title="`Join ${p.orgName}`"
-        :description="`${p.invitedBy} invited you to the Organization ${p.orgName}.`"
+        :description="`${p.invitedBy} invited you to the Tenant ${p.orgName}.`"
       />
       <TPanel>
         <div class="t-stack">
@@ -133,7 +134,7 @@ async function switchAccount() {
             :items="[
               ['Invited email', p.email],
               ['You are logged in as', me.data.value?.email ?? ''],
-              ['Your role', p.role],
+              ['Your role', roleLabel(p.role)],
               ['Groups', p.groupNames.join(', ') || 'None'],
               ['Link expires', expiresIn(p.expiresAt)],
             ]"
@@ -141,10 +142,10 @@ async function switchAccount() {
             <template #v1>{{ me.data.value?.email }} <StatusTag tone="ok" label="Verified, matches" /></template>
           </KeyValues>
           <p v-if="p.role === 'OrgAdmin'" class="t-explain">
-            As <strong>OrgAdmin</strong> you manage the members, groups and Workspaces of {{ p.orgName }}.
+            As <strong>Tenant Admin</strong> you manage the members, groups and Workspaces of {{ p.orgName }}.
           </p>
           <p v-else class="t-explain">
-            As <strong>OrgMember</strong> you see the Organization and the Workspaces your groups can reach.
+            As <strong>Member</strong> you see the Tenant and the Workspaces your groups can reach.
             <template v-if="p.groupNames.length">Your groups decide what you can do inside those Workspaces.</template>
           </p>
           <div class="t-row" style="justify-content: flex-end">

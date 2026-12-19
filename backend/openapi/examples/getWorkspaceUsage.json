@@ -43,7 +43,15 @@
             "pods": "4"
           },
           "unschedulablePods": 0,
-          "createdAt": "2026-11-22T10:00:00Z"
+          "createdAt": "2026-11-22T10:00:00Z",
+          "services": [
+            {
+              "name": "web",
+              "ports": [
+                80
+              ]
+            }
+          ]
         }
       ]
     }

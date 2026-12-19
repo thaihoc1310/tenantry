@@ -14,7 +14,7 @@ import (
 // OrgOwner and OrgAdmins (an OrgMember sees no clusters, §9.2), and
 // sanitized: no ranges the cluster reserves, no other organization's nodes.
 
-var ErrClusterNotGranted = apperr.New(apperr.NotFound, "this organization has no grant on that cluster")
+var ErrClusterNotGranted = apperr.New(apperr.NotFound, "this tenant has no grant on that cluster")
 
 // CatalogCluster is a cluster an organization has a grant on.
 type CatalogCluster struct {
@@ -97,7 +97,7 @@ func (s *Service) ComputeOptions(ctx context.Context, userID, idOrSlug, clusterI
 	}
 	dedicated := ComputeOption{Mode: "Dedicated", Available: c.DedicatedNodes > 0}
 	if !dedicated.Available {
-		dedicated.Reason = "No node of this cluster is dedicated to your organization."
+		dedicated.Reason = "No node of this cluster is dedicated to your tenant."
 	}
 	if c.Cluster.Status != reservation.ClusterReady {
 		reason := "The cluster is " + c.Cluster.Status + ": creating Workspaces there is paused."
@@ -187,4 +187,4 @@ func (s *Service) NetworkPoolAvailability(ctx context.Context, userID, idOrSlug,
 	return a, err
 }
 
-var ErrNoSuchPool = apperr.New(apperr.NotFound, "no such network pool in the organization's grants")
+var ErrNoSuchPool = apperr.New(apperr.NotFound, "no such network pool in the tenant's grants")

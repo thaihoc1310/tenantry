@@ -75,7 +75,7 @@ async function submit() {
           <el-input id="np-id" v-model="form.id" placeholder="acme-pod-network" maxlength="63" />
         </el-form-item>
         <el-form-item v-if="!pool" label="Belongs to" for="np-org" :error="errors.organizationId">
-          <el-select id="np-org" v-model="form.orgId" clearable placeholder="Every Organization" style="width: 100%">
+          <el-select id="np-org" v-model="form.orgId" clearable placeholder="Every Tenant" style="width: 100%">
             <el-option v-for="o in orgs" :key="o.id" :value="o.id" :label="`${o.displayName} (${o.slug})`" />
           </el-select>
         </el-form-item>

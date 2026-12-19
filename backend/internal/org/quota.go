@@ -11,7 +11,7 @@ import (
 // What an organization was granted and what it uses (PRODUCT-PLAN §5.6).
 // Only its OrgOwner and OrgAdmins may read them (§9.2).
 
-var ErrNotActive = apperr.New(apperr.OrgNotActive, "the organization is not approved yet")
+var ErrNotActive = apperr.New(apperr.OrgNotActive, "the tenant is not approved yet")
 
 // Quota is an organization's entitlement and its cluster grants.
 type Quota struct {

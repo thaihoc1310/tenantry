@@ -49,7 +49,7 @@ const (
 var (
 	// ErrNotFound covers "does not exist" and "you may not see it" alike.
 	ErrNotFound  = apperr.New(apperr.NotFound, "workspace not found")
-	ErrForbidden = apperr.New(apperr.Forbidden, "requires OrgOwner or OrgAdmin")
+	ErrForbidden = apperr.New(apperr.Forbidden, "requires the Tenant Owner or a Tenant Admin")
 )
 
 type Service struct {

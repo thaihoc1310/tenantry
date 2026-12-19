@@ -295,6 +295,24 @@ spec:
                   properties:
                     name:
                       type: string
+                    services:
+                      description: |-
+                        Services lists the Namespace's Services with a TCP port, by name, for
+                        the portal's Route form.
+                      items:
+                        properties:
+                          name:
+                            type: string
+                          ports:
+                            items:
+                              format: int32
+                              type: integer
+                            type: array
+                        required:
+                        - name
+                        - ports
+                        type: object
+                      type: array
                     source:
                       description: |-
                         NamespaceSource tells whether a Namespace was asked for on the portal

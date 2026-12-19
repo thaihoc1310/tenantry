@@ -62,7 +62,7 @@ async function changeStatus(to: string) {
   const c = selected.value
   if (!c || to === c.status) return
   const effect: Record<string, string> = {
-    Ready: 'Organizations can be granted the cluster and create Workspaces on it.',
+    Ready: 'Tenants can be granted the cluster and create Workspaces on it.',
     Maintenance: 'Existing Workspaces keep running and stay reachable; creating and resizing are paused for everyone.',
     Unavailable: 'Workspaces on it show as unknown and changes for it wait until it is back.',
   }
@@ -144,7 +144,7 @@ function pick(id: string) {
   <AppShell area="admin" active="clusters">
     <PageHeader
       title="Clusters"
-      description="Clusters registered with the platform, and the pools and nodes Organizations can be given on them."
+      description="Clusters registered with the platform, and the pools and nodes Tenants can be given on them."
     >
       <template #actions
         ><el-button @click="registering = true"
@@ -285,9 +285,7 @@ function pick(id: string) {
       </TPanel>
 
       <TPanel title="Dedicated nodes" flush>
-        <template #extra
-          ><el-button size="small" @click="giving = true">Give a node to an Organization</el-button></template
-        >
+        <template #extra><el-button size="small" @click="giving = true">Give a node to a Tenant</el-button></template>
         <ErrorState v-if="nodes.isError.value" :error="nodes.error.value" @retry="nodes.refetch()" />
         <div v-else class="t-tablewrap">
           <el-table
@@ -295,14 +293,14 @@ function pick(id: string) {
             v-loading="nodes.isPending.value"
             :data="dedicated"
             style="width: 100%"
-            empty-text="No node is dedicated to an Organization."
+            empty-text="No node is dedicated to a Tenant."
           >
             <el-table-column label="Node" width="160">
               <template #default="{ row }"
                 ><code>{{ row.name }}</code></template
               >
             </el-table-column>
-            <el-table-column label="Organization" min-width="160">
+            <el-table-column label="Tenant" min-width="160">
               <template #default="{ row }">{{ row.dedicatedTo.displayName }}</template>
             </el-table-column>
             <el-table-column label="Node health" width="140">
@@ -386,9 +384,7 @@ function pick(id: string) {
               >
             </el-table-column>
             <el-table-column label="Belongs to" width="180">
-              <template #default="{ row }">{{
-                row.organizationId ? row.organizationId : 'Every Organization'
-              }}</template>
+              <template #default="{ row }">{{ row.organizationId ? row.organizationId : 'Every Tenant' }}</template>
             </el-table-column>
             <el-table-column label="Block sizes" width="150">
               <template #default="{ row }"

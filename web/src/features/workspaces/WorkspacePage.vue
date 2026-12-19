@@ -429,7 +429,7 @@ const usable = computed(() => ['Ready', 'Degraded'].includes(ws.value?.state ?? 
             </div>
             <div v-if="resizeError" class="t-field-note t-field-err">{{ resizeError }}</div>
             <p class="t-field-note">
-              A larger quota comes out of the Organization's grant; a smaller one cannot go below what the Pods use.
+              A larger quota comes out of the Tenant's grant; a smaller one cannot go below what the Pods use.
             </p>
           </el-form>
           <template #footer>
@@ -510,7 +510,7 @@ const usable = computed(() => ['Ready', 'Degraded'].includes(ws.value?.state ?? 
               <div>
                 This removes right away, with no grace period,
                 <strong>{{ usage.data.value?.namespaces.length ?? 0 }} namespaces</strong> with all their workloads and
-                volumes. The quota goes back to the Organization's grant.
+                volumes. The quota goes back to the Tenant's grant.
               </div>
             </el-alert>
             <el-form label-position="top" @submit.prevent="remove">

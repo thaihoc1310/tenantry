@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -300,11 +301,16 @@ func (s *Syncer) syncNamespaces(ctx context.Context, q *store.Queries, ws store.
 		if err != nil {
 			return err
 		}
-		if state == row.State && string(usage) == string(row.UsageSnapshot) && obs.UnschedulablePods == row.UnschedulablePods {
+		services, err := servicesJSON(obs.Services)
+		if err != nil {
+			return err
+		}
+		if state == row.State && string(usage) == string(row.UsageSnapshot) && obs.UnschedulablePods == row.UnschedulablePods &&
+			sameJSON(services, row.Services) {
 			continue
 		}
 		if err := q.RecordNamespace(ctx, store.RecordNamespaceParams{
-			ID: row.ID, State: state, UsageSnapshot: usage, UnschedulablePods: obs.UnschedulablePods,
+			ID: row.ID, State: state, UsageSnapshot: usage, UnschedulablePods: obs.UnschedulablePods, Services: services,
 		}); err != nil {
 			return err
 		}
@@ -323,9 +329,13 @@ func (s *Syncer) syncNamespaces(ctx context.Context, q *store.Queries, ws store.
 		if err != nil {
 			return err
 		}
+		services, err := servicesJSON(obs.Services)
+		if err != nil {
+			return err
+		}
 		if err := q.CreateObservedNamespace(ctx, store.CreateObservedNamespaceParams{
 			ID: id.New(id.Namespace), WorkspaceID: ws.ID, ClusterID: ws.ClusterID, Name: name,
-			Source: string(obs.Source), UsageSnapshot: usage, UnschedulablePods: obs.UnschedulablePods,
+			Source: string(obs.Source), UsageSnapshot: usage, UnschedulablePods: obs.UnschedulablePods, Services: services,
 		}); err != nil {
 			return err
 		}
@@ -447,6 +457,20 @@ func usageJSON(u v1.ResourceList) ([]byte, error) {
 		out[k] = q.String()
 	}
 	return json.Marshal(out)
+}
+
+// servicesJSON is a Namespace's Services as stored: [] when it has none.
+func servicesJSON(s []v1.NamespaceService) ([]byte, error) {
+	if s == nil {
+		s = []v1.NamespaceService{}
+	}
+	return json.Marshal(s)
+}
+
+// sameJSON compares by value: jsonb hands back its own spacing.
+func sameJSON(a, b []byte) bool {
+	var x, y any
+	return json.Unmarshal(a, &x) == nil && json.Unmarshal(b, &y) == nil && reflect.DeepEqual(x, y)
 }
 
 func nonNil(cs []metav1.Condition) []metav1.Condition {

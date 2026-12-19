@@ -103,7 +103,7 @@ test('the wizard creates a Shared Workspace that reaches Ready', async ({ browse
   await setNumber(page, 'w-lcpu', '3')
   await page.getByRole('button', { name: 'Continue' }).click()
   await expect(
-    page.getByText(/Only 1\.75 cores left in the Organization's grant.*CLUSTER_GRANT_QUOTA_EXCEEDED/),
+    page.getByText(/Only 1\.75 cores left in the Tenant's grant.*CLUSTER_GRANT_QUOTA_EXCEEDED/),
   ).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Resources' })).toBeVisible()
   await shot(page, info, '3-over-quota')
@@ -243,7 +243,7 @@ test('the wizard explains what stops a Workspace', async ({ browser }, info) => 
   await page.locator('#w-name').fill('Moon')
   await page.locator('.t-wstep', { hasText: 'Cluster and compute' }).click()
   await expect(page.getByText('is in maintenance')).toBeVisible()
-  await expect(page.getByText('No Ready cluster is granted to the Organization.')).toBeVisible()
+  await expect(page.getByText('No Ready cluster is granted to the Tenant.')).toBeVisible()
   await shot(page, info, 's1-cluster-maintenance')
   await page.unrouteAll()
 

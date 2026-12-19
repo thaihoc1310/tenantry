@@ -50,7 +50,7 @@ const ApplyFailed = "APPLY_FAILED"
 
 var (
 	ErrNotFound    = apperr.New(apperr.NotFound, "operation not found")
-	ErrForbidden   = apperr.New(apperr.Forbidden, "requires OrgOwner, OrgAdmin or Platform Admin")
+	ErrForbidden   = apperr.New(apperr.Forbidden, "requires the Tenant Owner, a Tenant Admin or a Platform Admin")
 	ErrNotRetrying = apperr.New(apperr.Conflict, "only a Failed or Blocked operation can be retried")
 )
 

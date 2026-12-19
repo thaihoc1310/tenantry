@@ -55,7 +55,7 @@ async function save() {
   <AppShell area="admin" active="policy">
     <PageHeader
       title="Onboarding policy"
-      description="The grant that is filled in when you review a request for a new Organization. You can still change it for each request."
+      description="The grant that is filled in when you review a request for a new Tenant. You can still change it for each request."
     />
     <ErrorState v-if="policy.isError.value" :error="policy.error.value" @retry="policy.refetch()" />
     <el-skeleton v-else-if="policy.isPending.value" :rows="8" animated />
@@ -70,7 +70,7 @@ async function save() {
           description="Reviews start from an empty form until you save one."
         />
         <el-form label-position="top" @submit.prevent>
-          <el-form-item label="Default cluster of new Organizations" for="op-cluster" style="max-width: 320px">
+          <el-form-item label="Default cluster of new Tenants" for="op-cluster" style="max-width: 320px">
             <el-select id="op-cluster" v-model="grant.clusterId" style="width: 100%">
               <el-option
                 v-for="c in clusters.data.value ?? []"
@@ -85,7 +85,7 @@ async function save() {
         <GrantForm v-model="grant" :errors="errors" :options="options" idp="op" />
         <p class="t-explain">
           Saving changes the starting point for <strong>future</strong> reviews only. Grants that were already given
-          stay as they are. Only network pools that belong to every Organization can be in the policy.
+          stay as they are. Only network pools that belong to every Tenant can be in the policy.
         </p>
         <div class="t-row" style="justify-content: flex-end">
           <el-button :disabled="!changed" @click="reset">Discard changes</el-button>

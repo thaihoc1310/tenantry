@@ -209,6 +209,15 @@ type NamespaceStatus struct {
 	// reason Unschedulable.
 	// +optional
 	UnschedulablePods int32 `json:"unschedulablePods,omitempty"`
+	// Services lists the Namespace's Services with a TCP port, by name, for
+	// the portal's Route form.
+	// +optional
+	Services []NamespaceService `json:"services,omitempty"`
+}
+
+type NamespaceService struct {
+	Name  string  `json:"name"`
+	Ports []int32 `json:"ports"`
 }
 
 type RouteStatus struct {

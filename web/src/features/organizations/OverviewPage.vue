@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { roleLabel } from '@/i18n/roles'
 // An Organization's Overview (docs/design/mockups: Overview). OrgOwner and
 // OrgAdmin see its quota and limits; an OrgMember sees the short version,
 // without them (PRODUCT-PLAN §9.2).
@@ -80,9 +81,9 @@ const startingQuota = computed(() => {
 // Why a new Workspace cannot be created now; '' when it can.
 const why = computed(() => {
   const o = usage.data.value?.organization.workspaces
-  if (o && o.used >= o.limit) return 'This Organization has as many Workspaces as its limit allows.'
+  if (o && o.used >= o.limit) return 'This Tenant has as many Workspaces as its limit allows.'
   if (grant.value && grant.value.workspaces.remaining <= 0)
-    return `This Organization has used all of its Workspaces on ${grant.value.clusterId}.`
+    return `This Tenant has used all of its Workspaces on ${grant.value.clusterId}.`
   return ''
 })
 const workspaces = useWorkspaces(
@@ -102,7 +103,7 @@ const wizard = computed(() => `/orgs/${props.orgSlug}/workspaces/new`)
         <template #tags>
           <code>{{ org.data.value.slug }}</code
           ><StatusTag :value="org.data.value.status" /><el-tag type="info" effect="plain" round
-            >You are {{ role }}</el-tag
+            >You are {{ roleLabel(role ?? '') }}</el-tag
           >
         </template>
         <template #actions>
@@ -137,7 +138,7 @@ const wizard = computed(() => `/orgs/${props.orgSlug}/workspaces/new`)
             v-if="fresh && grant"
             type="success"
             show-icon
-            title="Your Organization was approved"
+            title="Your Tenant was approved"
             :description="`You start with a small shared quota on ${grant.clusterId}: ${startingQuota}. Create your first Workspace to use it.`"
           />
 
@@ -205,7 +206,7 @@ const wizard = computed(() => `/orgs/${props.orgSlug}/workspaces/new`)
           </TPanel>
 
           <div class="t-cols">
-            <TPanel title="Organization limits">
+            <TPanel title="Tenant limits">
               <KeyValues
                 :items="[
                   [
@@ -239,7 +240,7 @@ const wizard = computed(() => `/orgs/${props.orgSlug}/workspaces/new`)
       <TPanel v-else>
         <EmptyState
           title="No Workspaces you can reach yet"
-          description="The Workspaces your groups have a role in appear here. Ask an OrgOwner or OrgAdmin of this Organization to add one of your groups to a Workspace."
+          description="The Workspaces your groups have a role in appear here. Ask a Tenant Owner or Tenant Admin of this Tenant to add one of your groups to a Workspace."
         />
       </TPanel>
     </template>

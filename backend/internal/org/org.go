@@ -49,14 +49,14 @@ const (
 var (
 	// ErrNotFound covers "does not exist" and "you are not a member" alike,
 	// so callers cannot probe which organizations exist.
-	ErrNotFound  = apperr.New(apperr.NotFound, "organization not found")
-	ErrForbidden = apperr.New(apperr.Forbidden, "requires OrgOwner or OrgAdmin")
-	ErrClosed    = apperr.New(apperr.Conflict, "organization request was rejected and is read-only")
+	ErrNotFound  = apperr.New(apperr.NotFound, "tenant not found")
+	ErrForbidden = apperr.New(apperr.Forbidden, "requires the Tenant Owner or a Tenant Admin")
+	ErrClosed    = apperr.New(apperr.Conflict, "tenant request was rejected and is read-only")
 
 	ErrSlugTaken = &apperr.Error{
 		Code: apperr.SlugTaken, Message: "slug is already in use", Details: map[string]any{"field": "slug"},
 	}
-	ErrRequestPending = apperr.New(apperr.OrgRequestPending, "you already have an organization request waiting for review")
+	ErrRequestPending = apperr.New(apperr.OrgRequestPending, "you already have a tenant request waiting for review")
 )
 
 // Org is an organization as seen by one of its members.

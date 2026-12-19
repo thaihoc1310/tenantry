@@ -274,6 +274,12 @@ func toNamespace(n store.WorkspaceNamespace) (oapi.WorkspaceNamespace, error) {
 	if err := json.Unmarshal(n.UsageSnapshot, &v.Usage); err != nil {
 		return v, fmt.Errorf("namespace %s usage: %w", n.Name, err)
 	}
+	if err := json.Unmarshal(n.Services, &v.Services); err != nil {
+		return v, fmt.Errorf("namespace %s services: %w", n.Name, err)
+	}
+	if v.Services == nil {
+		v.Services = []oapi.NamespaceService{}
+	}
 	return v, nil
 }
 

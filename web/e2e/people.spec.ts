@@ -57,7 +57,7 @@ async function invite(owner: Page, slug: string, email: string, role: 'OrgMember
   await dialog.locator('#inv-email').fill(email)
   await dialog.getByRole('radio', { name: role }).check({ force: true })
   for (const g of groups) await choose(owner, '#inv-groups', g)
-  if (groups.length) await dialog.getByText('Organization role').click() // a multiple select stays open
+  if (groups.length) await dialog.getByText('Tenant role').click() // a multiple select stays open
   await shot(owner, `members-invite-${role}`)
   await owner.getByRole('button', { name: 'Create invitation link' }).click()
   const link = await owner.locator('.t-copy > span').textContent()
@@ -186,14 +186,14 @@ test('ownership changes hands when the recipient accepts', async ({ browser }) =
   await shot(erin.page, 'overview-transfer-banner')
   await erin.page.getByRole('button', { name: 'Review' }).click()
   await expect(erin.page.getByRole('button', { name: 'Accept ownership' })).toBeDisabled()
-  await erin.page.getByText('I understand that I become responsible for this Organization.').click()
+  await erin.page.getByText('I understand that I become responsible for this Tenant.').click()
   await shot(erin.page, 'settings-recipient')
   await erin.page.getByRole('button', { name: 'Accept ownership' }).click()
   await expect(erin.page.getByRole('heading', { name: 'Transfer ownership' })).toBeVisible()
 
   // The old owner is an OrgAdmin now, and may leave.
   await owner.goto(`/orgs/${slug}`)
-  await expect(owner.getByText('You are OrgAdmin')).toBeVisible()
+  await expect(owner.getByText('You are Tenant Admin')).toBeVisible()
   await owner.goto(`/orgs/${slug}/settings`)
   await owner.getByRole('button', { name: /^Leave / }).click()
   await owner

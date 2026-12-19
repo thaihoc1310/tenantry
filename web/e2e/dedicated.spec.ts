@@ -92,7 +92,7 @@ test('Dedicated Workspaces share a node without overbooking it', async ({ browse
   expect(kubectl('get', 'node', node, '-o', 'jsonpath={.metadata.labels.tenantry\\.io/dedicated-org}')).toBe(orgId)
   expect(kubectl('get', 'node', node, '-o', 'jsonpath={.spec.taints[*].key}')).toContain('tenantry.io/dedicated-org')
   // The worker copies the node's state from the inventory.
-  await until(`${node} Ready for the Organization`, async () => {
+  await until(`${node} Ready for the Tenant`, async () => {
     const r = await api(page, 'GET', '/organizations/' + slug + '/clusters/cluster-a/dedicated-nodes')
     return r.body.items?.[0]?.nodeState === 'Ready' ? true : undefined
   })

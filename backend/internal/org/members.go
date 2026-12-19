@@ -34,12 +34,12 @@ const (
 
 var (
 	ErrNoSuchMember   = apperr.New(apperr.NotFound, "member not found")
-	ErrOwnerRole      = apperr.New(apperr.Forbidden, "the OrgOwner's role changes only by transferring ownership")
-	ErrRemoveOwner    = apperr.New(apperr.Forbidden, "the OrgOwner cannot be removed; transfer ownership first")
-	ErrLeaveOwner     = apperr.New(apperr.LeaveNotAllowed, "the OrgOwner cannot leave; transfer ownership to an OrgAdmin first")
-	ErrNotOwner       = apperr.New(apperr.TransferNotAllowed, "only the OrgOwner can transfer ownership")
+	ErrOwnerRole      = apperr.New(apperr.Forbidden, "the Tenant Owner's role changes only by transferring ownership")
+	ErrRemoveOwner    = apperr.New(apperr.Forbidden, "the Tenant Owner cannot be removed; transfer ownership first")
+	ErrLeaveOwner     = apperr.New(apperr.LeaveNotAllowed, "the Tenant Owner cannot leave; transfer ownership to a Tenant Admin first")
+	ErrNotOwner       = apperr.New(apperr.TransferNotAllowed, "only the Tenant Owner can transfer ownership")
 	ErrRecipientAdmin = &apperr.Error{
-		Code: apperr.RecipientNotOrgAdmin, Message: "the new owner must be an OrgAdmin of this organization",
+		Code: apperr.RecipientNotOrgAdmin, Message: "the new owner must be a Tenant Admin of this tenant",
 		Details: map[string]any{"field": "toUserId"},
 	}
 	ErrTransferInvalid  = apperr.New(apperr.TransferInvalid, "this ownership transfer can no longer be accepted")

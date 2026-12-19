@@ -2893,7 +2893,7 @@ components:
 
     WorkspaceNamespace:
       type: object
-      required: [name, source, state, usage, unschedulablePods, createdAt]
+      required: [name, source, state, usage, unschedulablePods, services, createdAt]
       properties:
         name: { type: string, description: "The full name, `<org>-<workspace>-<suffix>`" }
         source: { type: string, enum: [portal, kubectl] }
@@ -2909,7 +2909,20 @@ components:
           type: integer
           minimum: 0
           description: Its Pods the scheduler cannot place (PodScheduled False, reason Unschedulable), as the controller last reported.
+        services:
+          type: array
+          description: Its Services with a TCP port, by name, as the controller last reported (at most 50); what a Route can send traffic to.
+          items: { $ref: "#/components/schemas/NamespaceService" }
         createdAt: { type: string, format: date-time }
+
+    NamespaceService:
+      type: object
+      required: [name, ports]
+      properties:
+        name: { type: string }
+        ports:
+          type: array
+          items: { type: integer }
 
     WorkspaceNamespaceList:
       type: object

@@ -121,7 +121,7 @@ async function deleteGroup(g: Group) {
     <TPanel v-else-if="!manages">
       <EmptyState
         title="Only the owner and admins manage groups"
-        description="Ask an OrgOwner or OrgAdmin of this Organization to add you to a group."
+        description="Ask a Tenant Owner or Tenant Admin of this Tenant to add you to a group."
       />
     </TPanel>
 
@@ -130,7 +130,7 @@ async function deleteGroup(g: Group) {
         <template #actions>
           <el-tooltip
             :disabled="!full"
-            content="The Organization has as many groups as it may. Delete a group or ask a Platform Admin for a higher limit."
+            content="The Tenant has as many groups as it may. Delete a group or ask a Platform Admin for a higher limit."
             placement="bottom-end"
           >
             <span

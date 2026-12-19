@@ -104,7 +104,7 @@ export async function logIn(browser: Browser, username: string, password: string
 
 // requestOrganization fills the request form; it returns the slug.
 export async function requestOrganization(page: Page, name: string): Promise<string> {
-  await expect(page.getByRole('heading', { name: 'Request an Organization' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Request a Tenant' })).toBeVisible()
   await page.fill('#org-name', name)
   await page.fill('#org-purpose', 'End-to-end test of the onboarding flow.')
   const slug = await page.inputValue('#org-slug')

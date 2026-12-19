@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { roleLabel } from '@/i18n/roles'
 // Who can use a Workspace (docs/design/mockups: Workspace, Access roles):
 // roles go to groups, never to people (PRODUCT-PLAN §10.3). The OrgOwner and
 // OrgAdmins change them; a Workspace keeps at least one TenantOwner group.
@@ -26,7 +27,7 @@ const groups = useGroups(
 const groupOf = (id: string) => groups.data.value?.find((g) => g.id === id)
 const owners = computed(() => (bindings.data.value ?? []).filter((b) => b.role === 'TenantOwner').length)
 const lastOwner = (b: Schemas['WorkspaceBinding']) => b.role === 'TenantOwner' && owners.value === 1
-const why = computed(() => (!props.manages ? 'Only owners and admins of the Organization change roles.' : props.busy))
+const why = computed(() => (!props.manages ? 'Only owners and admins of the Tenant change roles.' : props.busy))
 
 const put = usePutBinding()
 const del = useDeleteBinding()
@@ -110,7 +111,7 @@ async function add() {
                 v-for="x in roles"
                 :key="x"
                 :value="x"
-                :label="x"
+                :label="roleLabel(x)"
                 :disabled="lastOwner(row) && x !== 'TenantOwner'"
               /> </el-select></template
         ></el-table-column>
@@ -154,7 +155,10 @@ async function add() {
   <TPanel title="What each role can do">
     <KeyValues
       :items="[
-        ['TenantOwner', 'Create and delete namespaces and Routes, manage workloads and access inside the Workspace.'],
+        [
+          roleLabel('TenantOwner'),
+          'Create and delete namespaces and Routes, manage workloads and access inside the Workspace.',
+        ],
         ['Developer', 'Deploy and change workloads in existing namespaces.'],
         ['Viewer', 'Read only.'],
       ]"
@@ -180,7 +184,7 @@ async function add() {
       </el-form-item>
       <el-form-item label="Role" for="bd-r">
         <el-radio-group id="bd-r" v-model="role">
-          <el-radio v-for="x in roles" :key="x" :value="x">{{ x }}</el-radio>
+          <el-radio v-for="x in roles" :key="x" :value="x">{{ roleLabel(x) }}</el-radio>
         </el-radio-group>
       </el-form-item>
     </el-form>

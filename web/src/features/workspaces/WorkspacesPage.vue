@@ -53,7 +53,7 @@ const dedicatedNodes = useOrgDedicatedNodes(
       <EmptyState
         v-else
         title="No Workspace is shared with you yet"
-        description="You see a Workspace once one of your groups gets a role in it. Ask an owner or admin of the Organization."
+        description="You see a Workspace once one of your groups gets a role in it. Ask an owner or admin of the Tenant."
       />
     </TPanel>
     <TPanel v-else flush>

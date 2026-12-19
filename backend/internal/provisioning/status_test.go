@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -579,6 +580,58 @@ func TestSchedulingFollowsTheStatus(t *testing.T) {
 	w = e.workspace(c.Workspace.ID)
 	if w.State != "Ready" || w.UnschedulablePods != 0 || w.UnschedulableMessage != "" || w.UnschedulableSince != nil || nsPods() != 0 {
 		t.Fatalf("placed: %+v, namespace %d", w, nsPods())
+	}
+}
+
+// status.namespaces[].services reaches the Namespace row, and an observed
+// kubectl Namespace starts with its Services.
+func TestServicesFollowTheStatus(t *testing.T) {
+	e := newEnv(t)
+	e.create("solar")
+	ns := v1.NamespaceStatus{Name: "acme-solar-frontend", Source: v1.SourcePortal}
+	e.report("acme-solar", v1.PhaseReady, readyConds, ns)
+	e.sync()
+	services := func(name string) (out []v1.NamespaceService) {
+		t.Helper()
+		var raw []byte
+		if err := e.db.QueryRow(context.Background(), `SELECT services FROM workspace_namespaces WHERE name = $1`, name).Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(raw, &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if got := services("acme-solar-frontend"); got == nil || len(got) != 0 {
+		t.Fatalf("none yet: %#v", got)
+	}
+	web := []v1.NamespaceService{{Name: "web", Ports: []int32{80, 8080}}}
+	n := ns
+	n.Services = web
+	kubectl := v1.NamespaceStatus{Name: "acme-solar-tools", Source: v1.SourceKubectl, Services: []v1.NamespaceService{{Name: "db", Ports: []int32{5432}}}}
+	cr := e.cluster.get(k8s.Workspaces, "acme-solar")
+	e.cluster.setStatus(k8s.Workspaces, "acme-solar", &v1.PlatformWorkspaceStatus{
+		Phase: v1.PhaseReady, ObservedGeneration: cr.GetGeneration(), Conditions: readyConds,
+		Namespaces: []v1.NamespaceStatus{n, kubectl},
+	})
+	e.sync()
+	if got := services("acme-solar-frontend"); !reflect.DeepEqual(got, web) {
+		t.Fatalf("frontend: %#v", got)
+	}
+	if got := services("acme-solar-tools"); len(got) != 1 || got[0].Name != "db" {
+		t.Fatalf("kubectl namespace: %#v", got)
+	}
+	var updated time.Time
+	if err := e.db.QueryRow(context.Background(), `SELECT updated_at FROM workspace_namespaces WHERE name = 'acme-solar-frontend'`).Scan(&updated); err != nil {
+		t.Fatal(err)
+	}
+	e.sync() // same status: no write
+	var again time.Time
+	if err := e.db.QueryRow(context.Background(), `SELECT updated_at FROM workspace_namespaces WHERE name = 'acme-solar-frontend'`).Scan(&again); err != nil {
+		t.Fatal(err)
+	}
+	if !again.Equal(updated) {
+		t.Fatalf("an unchanged status rewrote the row: %v then %v", updated, again)
 	}
 }
 

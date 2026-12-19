@@ -15,10 +15,10 @@ export const schedulingHint: Record<Schemas['WorkspaceCompute']['mode'], Text> =
   },
   Dedicated: {
     en:
-      "Your Organization's node does not have room for them. They start when other Pods on it end; " +
+      "Your Tenant's node does not have room for them. They start when other Pods on it end; " +
       'lower their CPU or memory requests, or remove Pods you no longer need.',
     vi:
-      'Node riêng của Organization không còn đủ chỗ cho các Pod này. Pod sẽ chạy khi các Pod khác trên node kết thúc; ' +
+      'Node riêng của Tenant không còn đủ chỗ cho các Pod này. Pod sẽ chạy khi các Pod khác trên node kết thúc; ' +
       'hãy giảm requests CPU hoặc bộ nhớ, hoặc xoá các Pod không còn cần.',
   },
 }

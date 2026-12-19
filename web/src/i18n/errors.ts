@@ -37,12 +37,12 @@ export const errorText: Record<ErrorCode | 'NETWORK', Text> = {
     vi: 'Cluster chưa ở trạng thái Ready nên chưa cấp được.',
   },
   ORG_NOT_ACTIVE: {
-    en: 'This Organization is not approved yet.',
-    vi: 'Organization này chưa được duyệt.',
+    en: 'This Tenant is not approved yet.',
+    vi: 'Tenant này chưa được duyệt.',
   },
   ENTITLEMENT_EXCEEDED: {
-    en: 'This Organization has reached its limit. Ask a Platform Admin for more.',
-    vi: 'Organization đã chạm giới hạn được cấp. Hãy xin Platform Admin nâng thêm.',
+    en: 'This Tenant has reached its limit. Ask a Platform Admin for more.',
+    vi: 'Tenant đã chạm giới hạn được cấp. Hãy xin Platform Admin nâng thêm.',
   },
   INVITATION_INVALID: {
     en: 'This invitation link no longer works: it expired, was used or was revoked.',
@@ -53,40 +53,40 @@ export const errorText: Record<ErrorCode | 'NETWORK', Text> = {
     vi: 'Lời mời này dành cho email khác. Hãy đăng nhập bằng đúng email được mời.',
   },
   TRANSFER_NOT_ALLOWED: {
-    en: 'Only the owner can hand the Organization over.',
-    vi: 'Chỉ Owner mới chuyển giao được Organization.',
+    en: 'Only the owner can hand the Tenant over.',
+    vi: 'Chỉ Owner mới chuyển giao được Tenant.',
   },
   RECIPIENT_NOT_ORG_ADMIN: {
-    en: 'The new owner must be an OrgAdmin of this Organization.',
-    vi: 'Người nhận phải là OrgAdmin của Organization này.',
+    en: 'The new owner must be a Tenant Admin of this Tenant.',
+    vi: 'Người nhận phải là Tenant Admin của Tenant này.',
   },
   TRANSFER_INVALID: {
     en: 'This handover can no longer be accepted.',
     vi: 'Yêu cầu chuyển giao này không còn chấp nhận được.',
   },
   LEAVE_NOT_ALLOWED: {
-    en: 'The owner cannot leave. Hand the Organization over first.',
-    vi: 'Owner không thể rời đi. Hãy chuyển giao Organization trước.',
+    en: 'The owner cannot leave. Hand the Tenant over first.',
+    vi: 'Owner không thể rời đi. Hãy chuyển giao Tenant trước.',
   },
   OWNER_USER_NOT_FOUND: {
     en: 'The owner has never logged in to the portal. Ask them to log in once, then try again.',
     vi: 'Người làm owner chưa từng đăng nhập portal. Nhờ họ đăng nhập một lần rồi thử lại.',
   },
   ENTITLEMENT_BELOW_USAGE: {
-    en: 'A limit cannot go below what the Organization already uses, and it keeps at least 3 groups.',
-    vi: 'Giới hạn không thể thấp hơn mức Organization đang dùng, và phải có ít nhất 3 group.',
+    en: 'A limit cannot go below what the Tenant already uses, and it keeps at least 3 groups.',
+    vi: 'Giới hạn không thể thấp hơn mức Tenant đang dùng, và phải có ít nhất 3 group.',
   },
   CIDR_OVERLAP: {
     en: 'This address range overlaps a range already in use.',
     vi: 'Dải địa chỉ này trùng với một dải đang được dùng.',
   },
   CLUSTER_NOT_GRANTED: {
-    en: 'The Organization has no grant on this cluster.',
-    vi: 'Organization chưa được cấp quyền dùng cluster này.',
+    en: 'The Tenant has no grant on this cluster.',
+    vi: 'Tenant chưa được cấp quyền dùng cluster này.',
   },
   LAST_OWNER_BINDING: {
-    en: 'At least one group must keep the TenantOwner role.',
-    vi: 'Phải có ít nhất một group giữ vai trò TenantOwner.',
+    en: 'At least one group must keep the Workspace Owner role.',
+    vi: 'Phải có ít nhất một group giữ vai trò Workspace Owner.',
   },
   GROUP_SYNC_PENDING: {
     en: 'A group has not reached the identity provider yet. Try again in a moment.',
@@ -97,8 +97,8 @@ export const errorText: Record<ErrorCode | 'NETWORK', Text> = {
     vi: 'Workspace đang bận với một thay đổi khác. Hãy thử lại khi nó Ready.',
   },
   CLUSTER_GRANT_QUOTA_EXCEEDED: {
-    en: 'This does not fit in what the Organization was granted on the cluster.',
-    vi: 'Yêu cầu vượt phần Organization được cấp trên cluster này.',
+    en: 'This does not fit in what the Tenant was granted on the cluster.',
+    vi: 'Yêu cầu vượt phần Tenant được cấp trên cluster này.',
   },
   CLUSTER_GRANT_BELOW_ALLOCATION: {
     en: 'The grant cannot go below what the Workspaces already hold.',
@@ -117,8 +117,8 @@ export const errorText: Record<ErrorCode | 'NETWORK', Text> = {
     vi: 'Shared pool không còn đủ chỗ. Hãy xin ít hơn, hoặc nhờ Platform Admin thêm node.',
   },
   DEDICATED_NODE_NOT_GRANTED: {
-    en: 'This node is not one of the Organization’s dedicated nodes on the cluster.',
-    vi: 'Node này không phải node dedicated của Organization trên cluster.',
+    en: 'This node is not one of the Tenant’s dedicated nodes on the cluster.',
+    vi: 'Node này không phải node dedicated của Tenant trên cluster.',
   },
   DEDICATED_NODE_NOT_READY: {
     en: 'The dedicated node is not Ready. Ask a Platform Admin.',

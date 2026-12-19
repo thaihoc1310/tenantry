@@ -20,7 +20,7 @@ import (
 
 var (
 	ErrNoNamespace     = apperr.New(apperr.NotFound, "namespace not found")
-	ErrNotTenantOwner  = apperr.New(apperr.Forbidden, "requires OrgOwner, OrgAdmin or a group holding TenantOwner in the Workspace")
+	ErrNotTenantOwner  = apperr.New(apperr.Forbidden, "requires the Tenant Owner, a Tenant Admin or a group holding Workspace Owner in the Workspace")
 	errNamespaceExists = &apperr.Error{Code: apperr.Conflict, Message: "a Namespace with this name exists", Details: map[string]any{"field": "name"}}
 )
 

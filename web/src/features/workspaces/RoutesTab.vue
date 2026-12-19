@@ -23,7 +23,7 @@ const rows = computed(() => routes.data.value ?? [])
 const active = computed(() => (namespaces.data.value ?? []).filter((n) => n.state === 'Active'))
 const max = 20
 const why = computed(() => {
-  if (!props.owns) return 'Only members with the TenantOwner role can create and delete Routes.'
+  if (!props.owns) return 'Only members with the Workspace Owner role can create and delete Routes.'
   if (props.busy) return props.busy
   if (rows.value.length >= max) return `The Workspace has ${max} Routes, as many as allowed.`
   if (!active.value.length) return 'Create a namespace first: a Route sends traffic to a Service in one.'
@@ -38,10 +38,20 @@ const create = useCreateRoute()
 const address = computed(
   () => `https://${form.name || 'name'}-${props.ws.k8sName}.${props.ws.appsDomain ?? '<apps domain>'}`,
 )
+// The Services the controller last saw in the chosen namespace; a name not
+// listed (just created, or past the 50 shown) can still be typed.
+const services = computed(() => active.value.find((n) => n.name === form.namespace)?.services ?? [])
+const ports = computed(() => services.value.find((s) => s.name === form.service)?.ports ?? [])
+function pickService(name: string) {
+  const known = services.value.find((s) => s.name === name)
+  if (known?.ports.length && !known.ports.includes(form.port)) form.port = known.ports[0]!
+}
 function openCreate() {
-  Object.assign(form, { namespace: active.value[0]?.name ?? '', name: '', service: '', port: 80 })
+  const first = active.value.find((n) => n.services.length) ?? active.value[0]
+  Object.assign(form, { namespace: first?.name ?? '', name: '', service: '', port: 80 })
   for (const k of Object.keys(errors)) delete errors[k]
   creating.value = true
+  namespaces.refetch()
 }
 async function submit() {
   for (const k of Object.keys(errors)) delete errors[k]
@@ -136,7 +146,7 @@ async function remove() {
   <el-dialog v-model="creating" title="Create Route" width="540px">
     <el-form label-position="top" @submit.prevent="submit">
       <el-form-item label="Namespace" for="rt-ns" :error="errors.namespace">
-        <el-select id="rt-ns" v-model="form.namespace" style="width: 100%">
+        <el-select id="rt-ns" v-model="form.namespace" style="width: 100%" @change="form.service = ''">
           <el-option v-for="n in active" :key="n.name" :value="n.name" :label="n.name" />
         </el-select>
       </el-form-item>
@@ -146,10 +156,27 @@ async function remove() {
       </el-form-item>
       <div class="t-grid-form">
         <el-form-item label="Service" for="rt-svc" :error="errors.service">
-          <el-input id="rt-svc" v-model="form.service" maxlength="63" />
+          <el-select
+            id="rt-svc"
+            v-model="form.service"
+            filterable
+            allow-create
+            default-first-option
+            :reserve-keyword="false"
+            :placeholder="services.length ? 'Pick or type a Service' : 'Type a Service name'"
+            no-data-text="No Services seen in this namespace yet: type its name"
+            style="width: 100%"
+            @change="pickService"
+          >
+            <el-option v-for="s in services" :key="s.name" :value="s.name" :label="s.name">
+              <span>{{ s.name }}</span>
+              <span class="muted small" style="float: right">{{ s.ports.join(', ') }}</span>
+            </el-option>
+          </el-select>
         </el-form-item>
         <el-form-item label="Port" for="rt-port" :error="errors.port">
           <NumField id="rt-port" v-model="form.port" :min="1" :max="65535" />
+          <div v-if="ports.length > 1" class="t-field-note">Its ports: {{ ports.join(', ') }}</div>
         </el-form-item>
       </div>
       <div class="t-stack" style="gap: 6px">

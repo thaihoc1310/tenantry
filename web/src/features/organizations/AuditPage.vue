@@ -43,13 +43,13 @@ const rows = computed(() =>
 
 <template>
   <AppShell active="audit" :org-slug="orgSlug">
-    <PageHeader title="Audit" description="Every change made to this Organization through the portal, newest first." />
+    <PageHeader title="Audit" description="Every change made to this Tenant through the portal, newest first." />
     <ErrorState v-if="org.isError.value" :error="org.error.value" @retry="org.refetch()" />
     <el-skeleton v-else-if="org.isPending.value" :rows="6" animated />
     <TPanel v-else-if="!allowed">
       <EmptyState
         title="Only owners and admins see the audit trail"
-        description="Ask the owner or an admin of the Organization."
+        description="Ask the owner or an admin of the Tenant."
       />
     </TPanel>
     <ErrorState v-else-if="events.isError.value" :error="events.error.value" @retry="events.refetch()" />

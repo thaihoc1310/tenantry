@@ -22,13 +22,14 @@ WHERE id = @id
 
 -- name: RecordNamespace :exec
 UPDATE workspace_namespaces
-SET state = @state, usage_snapshot = @usage_snapshot, unschedulable_pods = @unschedulable_pods, updated_at = now()
+SET state = @state, usage_snapshot = @usage_snapshot, unschedulable_pods = @unschedulable_pods, services = @services,
+    updated_at = now()
 WHERE id = @id;
 
 -- name: CreateObservedNamespace :exec
 -- A Namespace the controller found that the portal did not ask for (kubectl, Headlamp).
-INSERT INTO workspace_namespaces (id, workspace_id, cluster_id, name, source, state, usage_snapshot, unschedulable_pods)
-VALUES (@id, @workspace_id, @cluster_id, @name, @source, 'Active', @usage_snapshot, @unschedulable_pods);
+INSERT INTO workspace_namespaces (id, workspace_id, cluster_id, name, source, state, usage_snapshot, unschedulable_pods, services)
+VALUES (@id, @workspace_id, @cluster_id, @name, @source, 'Active', @usage_snapshot, @unschedulable_pods, @services);
 
 -- name: TimedOutOperations :many
 -- Operations on this cluster delivered (Running) longer ago than the

@@ -39,9 +39,9 @@ var (
 	slugPattern   = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
 	suffixPattern = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
 
-	ErrClusterNotGranted = apperr.New(apperr.ClusterNotGranted, "the organization has no grant on this cluster")
+	ErrClusterNotGranted = apperr.New(apperr.ClusterNotGranted, "the tenant has no grant on this cluster")
 	ErrNoOwnerBinding    = &apperr.Error{
-		Code: apperr.LastOwnerBinding, Message: "a group must hold the TenantOwner role", Details: map[string]any{"field": "bindings"},
+		Code: apperr.LastOwnerBinding, Message: "a group must hold the Workspace Owner role", Details: map[string]any{"field": "bindings"},
 	}
 )
 
@@ -136,14 +136,14 @@ func (s *Service) create(ctx context.Context, userID, orgIDOrSlug string, n New,
 		} else if n+1 > e.MaxWorkspacesTotal {
 			return &apperr.Error{
 				Code:    apperr.EntitlementExceeded,
-				Message: fmt.Sprintf("the organization has %d Workspaces, as many as its entitlement allows", n),
+				Message: fmt.Sprintf("the tenant has %d Workspaces, as many as its entitlement allows", n),
 				Details: map[string]any{"limit": "maxWorkspacesTotal"},
 			}
 		}
 		if other, err := q.NestedWorkspaceSlug(ctx, store.NestedWorkspaceSlugParams{OrgID: o.ID, Slug: n.Slug}); err == nil {
 			return &apperr.Error{
 				Code:    apperr.SlugTaken,
-				Message: fmt.Sprintf("the slug nests with Workspace %q of the organization", other.Slug),
+				Message: fmt.Sprintf("the slug nests with Workspace %q of the tenant", other.Slug),
 				Details: map[string]any{"field": "slug", "workspaceId": other.ID},
 			}
 		} else if !errors.Is(err, pgx.ErrNoRows) {
@@ -181,7 +181,7 @@ func (s *Service) create(ctx context.Context, userID, orgIDOrSlug string, n New,
 			if ok, err := q.GrantHasSharedPool(ctx, store.GrantHasSharedPoolParams{GrantID: grant.ID, PoolID: n.SharedPoolID}); err != nil {
 				return err
 			} else if !ok {
-				return apperr.Invalid("compute.sharedPoolId", "is not a shared pool of the organization's grant on this cluster")
+				return apperr.Invalid("compute.sharedPoolId", "is not a shared pool of the tenant's grant on this cluster")
 			}
 			// The pool is shared between organizations: always locked, so two
 			// creates on it cannot both pass its ceiling (02-data-model §4).
@@ -196,7 +196,7 @@ func (s *Service) create(ctx context.Context, userID, orgIDOrSlug string, n New,
 			// The node grant's lock queues every reservation on the node: two
 			// Workspaces cannot both take its last room (PRODUCT-PLAN §6.3).
 			if nodeGrant, err = q.LockNodeGrant(ctx, store.LockNodeGrantParams{ID: n.NodeGrantID, OrgID: o.ID, ClusterID: n.ClusterID}); errors.Is(err, pgx.ErrNoRows) {
-				return &apperr.Error{Code: apperr.DedicatedNodeNotGranted, Message: "not a dedicated node of the organization on this cluster",
+				return &apperr.Error{Code: apperr.DedicatedNodeNotGranted, Message: "not a dedicated node of the tenant on this cluster",
 					Details: map[string]any{"field": "compute.dedicatedNodeGrantId"}}
 			} else if err != nil {
 				return err
@@ -318,7 +318,7 @@ func (s *Service) lockBoundGroups(ctx context.Context, q *store.Queries, orgID s
 		ok, found := synced[gid]
 		if !found {
 			return nil, &apperr.Error{
-				Code: apperr.Validation, Message: fmt.Sprintf("bindings: %s is not a group of the organization", gid),
+				Code: apperr.Validation, Message: fmt.Sprintf("bindings: %s is not a group of the tenant", gid),
 				Details: map[string]any{"field": "bindings", "groupId": gid},
 			}
 		}
@@ -449,7 +449,7 @@ func pickBlock(ctx context.Context, q *store.Queries, grantID string, cluster st
 		p, err := q.FirstGrantNetworkPool(ctx, grantID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			// The API never makes such a grant; one written by hand may be.
-			return netip.Prefix{}, "", apperr.Invalid("network.networkPoolId", "the organization's grant on this cluster lists no network pool")
+			return netip.Prefix{}, "", apperr.Invalid("network.networkPoolId", "the tenant's grant on this cluster lists no network pool")
 		}
 		if err != nil {
 			return netip.Prefix{}, "", err
@@ -458,7 +458,7 @@ func pickBlock(ctx context.Context, q *store.Queries, grantID string, cluster st
 	} else if ok, err := q.GrantHasNetworkPool(ctx, store.GrantHasNetworkPoolParams{GrantID: grantID, PoolID: poolID}); err != nil {
 		return netip.Prefix{}, "", err
 	} else if !ok {
-		return netip.Prefix{}, "", apperr.Invalid("network.networkPoolId", "is not a network pool of the organization's grant on this cluster")
+		return netip.Prefix{}, "", apperr.Invalid("network.networkPoolId", "is not a network pool of the tenant's grant on this cluster")
 	}
 	pool, err := q.LockNetworkPool(ctx, poolID)
 	if err != nil {

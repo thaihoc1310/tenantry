@@ -379,7 +379,7 @@ func (q *Queries) CreateWorkspaceBinding(ctx context.Context, arg CreateWorkspac
 const createWorkspaceNamespace = `-- name: CreateWorkspaceNamespace :one
 INSERT INTO workspace_namespaces (id, workspace_id, cluster_id, name, source, state)
 VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, workspace_id, cluster_id, name, source, state, usage_snapshot, created_at, updated_at, unschedulable_pods
+RETURNING id, workspace_id, cluster_id, name, source, state, usage_snapshot, created_at, updated_at, unschedulable_pods, services
 `
 
 type CreateWorkspaceNamespaceParams struct {
@@ -412,6 +412,7 @@ func (q *Queries) CreateWorkspaceNamespace(ctx context.Context, arg CreateWorksp
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.UnschedulablePods,
+		&i.Services,
 	)
 	return i, err
 }
@@ -617,7 +618,7 @@ func (q *Queries) GetWorkspace(ctx context.Context, id string) (Workspace, error
 }
 
 const getWorkspaceNamespace = `-- name: GetWorkspaceNamespace :one
-SELECT id, workspace_id, cluster_id, name, source, state, usage_snapshot, created_at, updated_at, unschedulable_pods FROM workspace_namespaces WHERE workspace_id = $1 AND name = $2 AND state <> 'Deleted'
+SELECT id, workspace_id, cluster_id, name, source, state, usage_snapshot, created_at, updated_at, unschedulable_pods, services FROM workspace_namespaces WHERE workspace_id = $1 AND name = $2 AND state <> 'Deleted'
 `
 
 type GetWorkspaceNamespaceParams struct {
@@ -639,6 +640,7 @@ func (q *Queries) GetWorkspaceNamespace(ctx context.Context, arg GetWorkspaceNam
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.UnschedulablePods,
+		&i.Services,
 	)
 	return i, err
 }
@@ -864,7 +866,7 @@ func (q *Queries) ListWorkspaceBindings(ctx context.Context, workspaceID string)
 }
 
 const listWorkspaceNamespaces = `-- name: ListWorkspaceNamespaces :many
-SELECT id, workspace_id, cluster_id, name, source, state, usage_snapshot, created_at, updated_at, unschedulable_pods FROM workspace_namespaces WHERE workspace_id = $1 AND state <> 'Deleted' ORDER BY name
+SELECT id, workspace_id, cluster_id, name, source, state, usage_snapshot, created_at, updated_at, unschedulable_pods, services FROM workspace_namespaces WHERE workspace_id = $1 AND state <> 'Deleted' ORDER BY name
 `
 
 func (q *Queries) ListWorkspaceNamespaces(ctx context.Context, workspaceID string) ([]WorkspaceNamespace, error) {
@@ -887,6 +889,7 @@ func (q *Queries) ListWorkspaceNamespaces(ctx context.Context, workspaceID strin
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.UnschedulablePods,
+			&i.Services,
 		); err != nil {
 			return nil, err
 		}
@@ -1365,7 +1368,7 @@ func (q *Queries) SetAllocationState(ctx context.Context, arg SetAllocationState
 }
 
 const setNamespaceState = `-- name: SetNamespaceState :one
-UPDATE workspace_namespaces SET state = $2, updated_at = now() WHERE id = $1 RETURNING id, workspace_id, cluster_id, name, source, state, usage_snapshot, created_at, updated_at, unschedulable_pods
+UPDATE workspace_namespaces SET state = $2, updated_at = now() WHERE id = $1 RETURNING id, workspace_id, cluster_id, name, source, state, usage_snapshot, created_at, updated_at, unschedulable_pods, services
 `
 
 type SetNamespaceStateParams struct {
@@ -1387,6 +1390,7 @@ func (q *Queries) SetNamespaceState(ctx context.Context, arg SetNamespaceStatePa
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.UnschedulablePods,
+		&i.Services,
 	)
 	return i, err
 }

@@ -19,7 +19,7 @@ import (
 // (PRODUCT-PLAN §5.2.1, §5.5).
 
 var (
-	ErrNoSuchGrant = apperr.New(apperr.NotFound, "the organization has no grant on this cluster")
+	ErrNoSuchGrant = apperr.New(apperr.NotFound, "the tenant has no grant on this cluster")
 	ErrNoPolicy    = apperr.New(apperr.NotFound, "no onboarding policy is active")
 )
 
@@ -129,7 +129,7 @@ func (s *Service) DeleteGrant(ctx context.Context, adminID, orgID, clusterID str
 			return err
 		} else if n > 0 {
 			return &apperr.Error{Code: apperr.Conflict, Details: map[string]any{"workspaces": n},
-				Message: fmt.Sprintf("%d Workspace(s) of the organization use this grant: they go first", n)}
+				Message: fmt.Sprintf("%d Workspace(s) of the tenant use this grant: they go first", n)}
 		}
 		nodes, err := q.CountLiveDedicatedNodes(ctx, store.CountLiveDedicatedNodesParams{OrgID: o.ID, ClusterID: clusterID})
 		if err != nil {
@@ -137,7 +137,7 @@ func (s *Service) DeleteGrant(ctx context.Context, adminID, orgID, clusterID str
 		}
 		if nodes > 0 {
 			return &apperr.Error{Code: apperr.Conflict, Details: map[string]any{"dedicatedNodes": nodes},
-				Message: fmt.Sprintf("the organization holds %d dedicated node(s) on this cluster: revoke them first", nodes)}
+				Message: fmt.Sprintf("the tenant holds %d dedicated node(s) on this cluster: revoke them first", nodes)}
 		}
 		before, err := grantOf(ctx, q, o.ID, cur.ID)
 		if err != nil {

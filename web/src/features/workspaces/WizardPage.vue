@@ -38,7 +38,7 @@ const org = useOrganization(() => props.orgSlug)
 const manages = computed(() => ['OrgOwner', 'OrgAdmin'].includes(org.data.value?.myRole ?? ''))
 const active = computed(() => org.data.value?.status === 'Active')
 const allowed = computed(() => manages.value && active.value)
-const orgName = computed(() => org.data.value?.displayName ?? 'the Organization')
+const orgName = computed(() => org.data.value?.displayName ?? 'the Tenant')
 
 const w = useWorkspaceWizard(
   () => props.orgSlug,
@@ -192,10 +192,10 @@ async function submit() {
     <el-skeleton v-else-if="org.isPending.value" :rows="6" animated />
     <TPanel v-else-if="!allowed">
       <EmptyState
-        :title="active ? 'Only owners and admins create Workspaces' : 'This Organization is not approved yet'"
+        :title="active ? 'Only owners and admins create Workspaces' : 'This Tenant is not approved yet'"
         :description="
           active
-            ? 'Ask the owner or an admin of the Organization to create one, or to bind one of your groups to a Workspace.'
+            ? 'Ask the owner or an admin of the Tenant to create one, or to bind one of your groups to a Workspace.'
             : 'Workspaces can be created once a Platform Admin approves it.'
         "
       />
@@ -265,7 +265,7 @@ async function submit() {
                 type="error"
                 :closable="false"
                 show-icon
-                title="No cluster is granted to the Organization"
+                title="No cluster is granted to the Tenant"
                 description="Ask a Platform Admin for a cluster grant."
               />
               <el-alert
@@ -314,8 +314,8 @@ async function submit() {
                 >
                   <span class="t-option-title">Shared nodes</span>
                   <span class="muted small"
-                    >Nodes shared with other Organizations. Limits can be higher than requests, so Pods may burst when
-                    the nodes have room.</span
+                    >Nodes shared with other Tenants. Limits can be higher than requests, so Pods may burst when the
+                    nodes have room.</span
                   >
                   <span v-if="modeOf('Shared')?.reason" class="t-option-why">{{ modeOf('Shared')?.reason }}</span>
                 </button>
@@ -604,8 +604,8 @@ async function submit() {
               </el-form-item>
             </el-form>
             <p class="t-explain">
-              Members with the <strong>TenantOwner</strong> role can create more namespaces later, from the portal or
-              with kubectl. Developers and Viewers cannot.
+              Members with the <strong>Workspace Owner</strong> role can create more namespaces later, from the portal
+              or with kubectl. Developers and Viewers cannot.
             </p>
           </div>
 
@@ -618,7 +618,7 @@ async function submit() {
                     key: 'owners',
                     id: 'w-own',
                     label: 'Owner groups',
-                    note: 'TenantOwner: create namespaces, manage workloads and access inside the Workspace.',
+                    note: 'Workspace Owner: create namespaces, manage workloads and access inside the Workspace.',
                   },
                   {
                     key: 'devs',

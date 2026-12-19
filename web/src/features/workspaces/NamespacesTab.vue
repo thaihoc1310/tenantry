@@ -21,7 +21,7 @@ const rows = computed(() => list.data.value ?? [])
 const left = computed(() => props.ws.resources.namespaceQuota - rows.value.length)
 const why = computed(() =>
   !props.owns
-    ? 'Only members with the TenantOwner role can create and delete namespaces.'
+    ? 'Only members with the Workspace Owner role can create and delete namespaces.'
     : props.busy || (left.value <= 0 ? `The Workspace holds ${props.ws.resources.namespaceQuota}, its limit.` : ''),
 )
 

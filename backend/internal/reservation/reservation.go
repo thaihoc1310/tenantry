@@ -189,7 +189,7 @@ func checkGrant(ctx context.Context, q *store.Queries, orgID string, g GrantSpec
 	for _, pid := range g.NetworkPoolIDs {
 		if !usable[pid] {
 			return cluster, apperr.Invalid("networkPoolIds",
-				fmt.Sprintf("no network pool %q on cluster %s that this organization may use", pid, g.ClusterID))
+				fmt.Sprintf("no network pool %q on cluster %s that this tenant may use", pid, g.ClusterID))
 		}
 	}
 	return cluster, nil
@@ -274,7 +274,7 @@ func UpdateGrant(ctx context.Context, q *store.Queries, cur store.OrganizationCl
 		if !slices.Contains(g.NetworkPoolIDs, p) {
 			return Grant{}, &apperr.Error{
 				Code:    apperr.ClusterGrantBelowAllocation,
-				Message: fmt.Sprintf("Workspaces of the organization hold address blocks in network pool %s: it stays in the grant while they do", p),
+				Message: fmt.Sprintf("Workspaces of the tenant hold address blocks in network pool %s: it stays in the grant while they do", p),
 				Details: map[string]any{"field": "networkPoolIds", "networkPoolId": p},
 			}
 		}
@@ -288,7 +288,7 @@ func UpdateGrant(ctx context.Context, q *store.Queries, cur store.OrganizationCl
 		if !slices.Contains(g.SharedPoolIDs, p) {
 			return Grant{}, &apperr.Error{
 				Code:    apperr.ClusterGrantBelowAllocation,
-				Message: fmt.Sprintf("Shared Workspaces of the organization run on pool %s: it stays in the grant while they do", p),
+				Message: fmt.Sprintf("Shared Workspaces of the tenant run on pool %s: it stays in the grant while they do", p),
 				Details: map[string]any{"field": "sharedPoolIds", "sharedPoolId": p},
 			}
 		}

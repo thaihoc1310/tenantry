@@ -200,7 +200,7 @@ func (s *Service) SetEntitlement(ctx context.Context, adminID, orgID string, e E
 			if c.requested < c.used {
 				return &apperr.Error{
 					Code:    apperr.EntitlementBelowUsage,
-					Message: fmt.Sprintf("%s cannot go below %d, what the organization uses (at least %d for groups: the default ones)", c.limit, c.used, len(DefaultGroups)),
+					Message: fmt.Sprintf("%s cannot go below %d, what the tenant uses (at least %d for groups: the default ones)", c.limit, c.used, len(DefaultGroups)),
 					Details: map[string]any{"limit": c.limit, "used": c.used, "requested": c.requested},
 				}
 			}

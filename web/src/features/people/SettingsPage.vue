@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { roleLabel } from '@/i18n/roles'
 // An Organization's settings (docs/design/mockups: Settings and Transfer):
 // its details, handing it to an OrgAdmin (the waiting offer shows to the owner
 // and to its recipient), leaving it, and deleting it once it is empty
@@ -127,7 +128,7 @@ async function cancelTransfer(declining: boolean) {
 
 // ---- leave ----------------------------------------------------------------
 async function leaveOrg() {
-  const name = org.data.value?.displayName ?? 'this Organization'
+  const name = org.data.value?.displayName ?? 'this Tenant'
   try {
     await ElMessageBox.confirm(
       `You lose access to ${name} and its Workspaces in the portal now, and in Kubernetes within 5 minutes. Coming back takes a new invitation.`,
@@ -160,20 +161,21 @@ async function leaveOrg() {
         <div class="t-stack" style="max-width: 640px">
           <KeyValues
             :items="[
-              ['Organization', org.data.value.displayName],
+              ['Tenant', org.data.value.displayName],
               ['Current owner', person(t.from)],
-              ['You', person(t.to) + ', OrgAdmin'],
+              ['You', person(t.to) + ', ' + roleLabel('OrgAdmin')],
               ['Request expires', expiresIn(t.expiresAt)],
             ]"
           />
           <el-alert type="warning" :closable="false" show-icon title="What changes when you accept">
-            <div>You become <strong>OrgOwner</strong>: only you can hand the Organization over again.</div>
+            <div>You become <strong>Tenant Owner</strong>: only you can hand the Tenant over again.</div>
             <div>
-              {{ t.from.displayName }} becomes <strong>OrgAdmin</strong>. Workspaces, groups and quota stay as they are.
+              {{ t.from.displayName }} becomes <strong>Tenant Admin</strong>. Workspaces, groups and quota stay as they
+              are.
             </div>
           </el-alert>
           <el-checkbox id="transfer-ok" v-model="understood"
-            >I understand that I become responsible for this Organization.</el-checkbox
+            >I understand that I become responsible for this Tenant.</el-checkbox
           >
           <div class="t-row" style="justify-content: flex-end">
             <el-button :loading="cancel.isPending.value" @click="cancelTransfer(true)">Decline</el-button>
@@ -222,8 +224,8 @@ async function leaveOrg() {
           </template>
           <template v-else>
             <p class="muted">
-              Hand this Organization to one of its OrgAdmins. They must accept within 7 days; until then you stay the
-              owner. Afterwards you become OrgAdmin.
+              Hand this Tenant to one of its Tenant Admins. They must accept within 7 days; until then you stay the
+              owner. Afterwards you become Tenant Admin.
             </p>
             <el-form label-position="top" @submit.prevent="startTransfer">
               <el-form-item label="New owner" for="set-owner">
@@ -231,14 +233,19 @@ async function leaveOrg() {
                   id="set-owner"
                   v-model="to"
                   style="width: 100%"
-                  placeholder="Choose an OrgAdmin"
+                  placeholder="Choose a Tenant Admin"
                   :loading="members.isPending.value"
-                  no-data-text="No OrgAdmin yet"
+                  no-data-text="No Tenant Admin yet"
                 >
-                  <el-option v-for="m in admins" :key="m.userId" :value="m.userId" :label="person(m) + ', OrgAdmin'" />
+                  <el-option
+                    v-for="m in admins"
+                    :key="m.userId"
+                    :value="m.userId"
+                    :label="person(m) + ', ' + roleLabel(m.role)"
+                  />
                 </el-select>
                 <div class="t-field-note">
-                  Only OrgAdmins are listed. Change a member's role on the Members page first.
+                  Only Tenant Admins are listed. Change a member's role on the Members page first.
                 </div>
               </el-form-item>
               <el-button :disabled="!to" :loading="propose.isPending.value" @click="startTransfer"
@@ -249,7 +256,7 @@ async function leaveOrg() {
         </div>
       </TPanel>
 
-      <TPanel v-if="!owner" title="Leave this Organization">
+      <TPanel v-if="!owner" title="Leave this Tenant">
         <div class="t-stack" style="max-width: 560px">
           <p class="muted">
             You lose access to {{ org.data.value.displayName }} and its Workspaces in the portal now, and in Kubernetes
@@ -262,15 +269,15 @@ async function leaveOrg() {
           </div>
         </div>
       </TPanel>
-      <TPanel v-else title="Leave this Organization">
-        <p class="muted">The owner cannot leave. Transfer ownership first; then you can leave as an OrgAdmin.</p>
+      <TPanel v-else title="Leave this Tenant">
+        <p class="muted">The owner cannot leave. Transfer ownership first; then you can leave as a Tenant Admin.</p>
       </TPanel>
 
-      <TPanel v-if="owner && active" title="Delete this Organization" danger>
+      <TPanel v-if="owner && active" title="Delete this Tenant" danger>
         <div class="t-stack" style="max-width: 560px">
           <p class="muted">
-            Only an empty Organization can be deleted: delete its Workspaces first, and ask a Platform Admin to take
-            back its dedicated nodes. Its grants, groups and invitations go with it; this cannot be undone.
+            Only an empty Tenant can be deleted: delete its Workspaces first, and ask a Platform Admin to take back its
+            dedicated nodes. Its grants, groups and invitations go with it; this cannot be undone.
           </p>
           <el-form label-position="top" @submit.prevent="removeOrg">
             <el-form-item :label="`Type ${org.data.value.slug} to confirm`" for="org-del-confirm">

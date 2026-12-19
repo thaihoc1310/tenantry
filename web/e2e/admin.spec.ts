@@ -45,7 +45,7 @@ async function restore(admin: Page, orgId: string | undefined, node: string) {
 
 cleanupAfterAll()
 
-test('an Admin creates an Organization and gives it a dedicated node', async ({ browser }) => {
+test('an Admin creates a Tenant and gives it a dedicated node', async ({ browser }) => {
   const owner = await signUp(browser) // the owner must have logged in once
   const slug = `e2eacme${Date.now().toString(36).slice(-6)}`
   const admin = await logIn(browser, 'admin', adminPassword(), '/admin/organizations')
@@ -58,8 +58,8 @@ test('an Admin creates an Organization and gives it a dedicated node', async ({ 
     await restore(admin, org.id, node)
   })
   // Create the Organization, active at once, from the onboarding policy.
-  await admin.getByRole('button', { name: 'Create Organization' }).click()
-  const dialog = admin.getByRole('dialog', { name: 'Create Organization' })
+  await admin.getByRole('button', { name: 'Create Tenant' }).click()
+  const dialog = admin.getByRole('dialog', { name: 'Create Tenant' })
   await dialog.locator('#co-name').fill(`E2E Acme ${slug}`)
   await dialog.locator('#co-slug').fill(slug)
   await dialog.locator('.el-select', { has: admin.locator('#co-owner') }).click()
@@ -67,7 +67,7 @@ test('an Admin creates an Organization and gives it a dedicated node', async ({ 
   await admin.getByRole('option', { name: owner.who.email, exact: true }).click()
   await expect(dialog.locator('#co-ws')).toHaveValue('2')
   await shot(admin, 'create-organization')
-  await dialog.getByRole('button', { name: 'Create Organization' }).click()
+  await dialog.getByRole('button', { name: 'Create Tenant' }).click()
   await expect(admin).toHaveURL(/\/admin\/organizations\/org-/)
   org.id = admin.url().split('/').pop()
   await expect(admin.getByRole('heading', { name: `E2E Acme ${slug}` })).toBeVisible()
@@ -84,8 +84,8 @@ test('an Admin creates an Organization and gives it a dedicated node', async ({ 
   await poolDialog.getByRole('button', { name: 'Save pool' }).click()
   await expect(poolRow).not.toContainText(node)
 
-  await admin.getByRole('button', { name: 'Give a node to an Organization' }).click()
-  const give = admin.getByRole('dialog', { name: 'Give a node to an Organization' })
+  await admin.getByRole('button', { name: 'Give a node to a Tenant' }).click()
+  const give = admin.getByRole('dialog', { name: 'Give a node to a Tenant' })
   await give.locator('.el-select', { has: admin.locator('#ng-node') }).click()
   await admin.getByRole('option', { name: new RegExp(`^${node} `) }).click()
   await give.locator('.el-select', { has: admin.locator('#ng-org') }).click()
